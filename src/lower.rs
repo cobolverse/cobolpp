@@ -35,7 +35,10 @@ pub struct Opts {
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { max_routines: 64, stack_depth: 32 }
+        Opts {
+            max_routines: 64,
+            stack_depth: 32,
+        }
     }
 }
 
@@ -94,7 +97,9 @@ fn handlers_of(s: &Stmt) -> &[Handler] {
 fn children(s: &Stmt) -> Vec<&Vec<Statement>> {
     let mut v = vec![];
     match s {
-        Stmt::If { then, otherwise, .. } => {
+        Stmt::If {
+            then, otherwise, ..
+        } => {
             if let Branch::Statements { body } = then {
                 v.push(body);
             }
@@ -133,10 +138,16 @@ fn children_mut(s: &mut Stmt) -> Vec<&mut Vec<Statement>> {
     let mut v: Vec<&mut Vec<Statement>> = vec![];
     if handlers_mut(s).is_some() {
         // statements with handlers have no other nested bodies
-        return handlers_mut(s).unwrap().iter_mut().map(|h| &mut h.body).collect();
+        return handlers_mut(s)
+            .unwrap()
+            .iter_mut()
+            .map(|h| &mut h.body)
+            .collect();
     }
     match s {
-        Stmt::If { then, otherwise, .. } => {
+        Stmt::If {
+            then, otherwise, ..
+        } => {
             if let Branch::Statements { body } = then {
                 v.push(body);
             }
@@ -201,12 +212,19 @@ fn rewrite_program(p: &mut Program, f: &mut dyn FnMut(Statement) -> Vec<Statemen
 }
 
 fn any_stmt(st: &Statement, f: &dyn Fn(&Statement) -> bool) -> bool {
-    f(st) || children(&st.stmt).iter().any(|b| b.iter().any(|s| any_stmt(s, f)))
+    f(st)
+        || children(&st.stmt)
+            .iter()
+            .any(|b| b.iter().any(|s| any_stmt(s, f)))
 }
 
 /// `CALL "CPP:KIND:ARG"`: (kind, arg).
 fn marker(s: &Stmt) -> Option<(String, String)> {
-    if let Stmt::Call { program: Operand::Literal { lit }, .. } = s {
+    if let Stmt::Call {
+        program: Operand::Literal { lit },
+        ..
+    } = s
+    {
         if let Some(rest) = lit.value.strip_prefix(MARK_PREFIX) {
             let mut it = rest.splitn(2, ':');
             let k = it.next().unwrap_or("").to_string();
@@ -223,15 +241,33 @@ fn is_select(s: &Stmt) -> bool {
 }
 
 fn stmt(pos: Pos, s: Stmt) -> Statement {
-    Statement { pos, end: pos, stmt: s }
+    Statement {
+        pos,
+        end: pos,
+        stmt: s,
+    }
 }
 
 fn lit(text: &str) -> Literal {
-    Literal { text: format!("\"{}\"", text.replace('"', "\"\"")), kind: LitKind::Alphanumeric, value: text.to_string() }
+    Literal {
+        text: format!("\"{}\"", text.replace('"', "\"\"")),
+        kind: LitKind::Alphanumeric,
+        value: text.to_string(),
+    }
 }
 
 fn raw_marker(n: usize, pos: Pos) -> Statement {
-    stmt(pos, Stmt::Display { items: vec![Operand::Literal { lit: lit(&format!("@CPPRAW{}@", n)) }], upon: None, no_advancing: false, handlers: vec![] })
+    stmt(
+        pos,
+        Stmt::Display {
+            items: vec![Operand::Literal {
+                lit: lit(&format!("@CPPRAW{}@", n)),
+            }],
+            upon: None,
+            no_advancing: false,
+            handlers: vec![],
+        },
+    )
 }
 
 fn find_item<'a>(items: &'a [DataItem], name: &str) -> Option<&'a DataItem> {
@@ -265,7 +301,12 @@ fn index_names(d: &DataDivision) -> HashSet<String> {
             }
         }
     };
-    for it in d.working_storage.iter().chain(&d.local_storage).chain(&d.linkage) {
+    for it in d
+        .working_storage
+        .iter()
+        .chain(&d.local_storage)
+        .chain(&d.linkage)
+    {
         it.walk(&mut add);
     }
     s
@@ -277,7 +318,11 @@ fn size_of(it: &DataItem) -> u64 {
         return 0;
     }
     let one: u64 = if !it.children.is_empty() {
-        it.children.iter().filter(|c| c.redefines.is_none()).map(size_of).sum()
+        it.children
+            .iter()
+            .filter(|c| c.redefines.is_none())
+            .map(size_of)
+            .sum()
     } else {
         let p = it.picture.as_ref();
         let digits = p.map(|p| p.digits as u64).unwrap_or(0);
@@ -324,7 +369,11 @@ fn is_numeric(it: &DataItem) -> bool {
         Some(p) => p.category == PicCategory::Numeric,
         None => matches!(
             it.usage,
-            Some(Usage::Binary) | Some(Usage::NativeBinary { .. }) | Some(Usage::Float { .. }) | Some(Usage::FixedBinary { .. }) | Some(Usage::Index)
+            Some(Usage::Binary)
+                | Some(Usage::NativeBinary { .. })
+                | Some(Usage::Float { .. })
+                | Some(Usage::FixedBinary { .. })
+                | Some(Usage::Index)
         ),
     }
 }
@@ -388,7 +437,12 @@ pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts) -> Lowered {
         fsubst: HashMap::new(),
         extra_ws: vec![],
         channels: d.channels.iter().map(|c| (c.name.clone(), c)).collect(),
-        kind_of: d.routines.iter().enumerate().map(|(i, r)| (r.name.clone(), (i + 2, r))).collect(),
+        kind_of: d
+            .routines
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.name.clone(), (i + 2, r)))
+            .collect(),
         indexes: HashSet::new(),
         tmps: 0,
     };
@@ -409,7 +463,10 @@ pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts) -> Lowered {
         let text = g.extra_ws.join("\n");
         match parse_items(&text) {
             Ok(items) => prog.data.working_storage.extend(items),
-            Err(e) => g.err(prog.pos, format!("internal: generated data does not parse: {}\n{}", e, text)),
+            Err(e) => g.err(
+                prog.pos,
+                format!("internal: generated data does not parse: {}\n{}", e, text),
+            ),
         }
     }
 
@@ -432,7 +489,10 @@ pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts) -> Lowered {
     s.push_str(&procedure);
     s.push_str(&format!("END PROGRAM {}.\n", prog.name));
     let text = substitute(&s, &g);
-    Lowered { text, errors: g.errors }
+    Lowered {
+        text,
+        errors: g.errors,
+    }
 }
 
 fn parse_items(text: &str) -> Result<Vec<DataItem>, String> {
@@ -440,12 +500,25 @@ fn parse_items(text: &str) -> Result<Vec<DataItem>, String> {
         "       >>SOURCE FORMAT FREE\nIDENTIFICATION DIVISION.\nPROGRAM-ID. CPPGEN.\nDATA DIVISION.\nWORKING-STORAGE SECTION.\n{}\n",
         text
     );
-    let opts = cobfront::Options { resolve_names: false, ..Default::default() };
-    let p = cobfront::parse_source(&src, "<generated>", &mut cobfront::MemLoader::default(), &opts);
+    let opts = cobfront::Options {
+        resolve_names: false,
+        ..Default::default()
+    };
+    let p = cobfront::parse_source(
+        &src,
+        "<generated>",
+        &mut cobfront::MemLoader::default(),
+        &opts,
+    );
     if p.has_errors() {
         return Err(p.render_diagnostics().join("; "));
     }
-    Ok(p.unit.programs.into_iter().next().map(|p| p.data.working_storage).unwrap_or_default())
+    Ok(p.unit
+        .programs
+        .into_iter()
+        .next()
+        .map(|p| p.data.working_storage)
+        .unwrap_or_default())
 }
 
 /// Raw markers and f-string markers back to COBOL text.
@@ -453,7 +526,11 @@ fn substitute(s: &str, g: &Global) -> String {
     let mut out = String::new();
     for line in s.lines() {
         let t = line.trim();
-        if let Some(n) = t.strip_prefix("DISPLAY \"@CPPRAW").and_then(|r| r.strip_suffix("@\"")).and_then(|n| n.parse::<usize>().ok()) {
+        if let Some(n) = t
+            .strip_prefix("DISPLAY \"@CPPRAW")
+            .and_then(|r| r.strip_suffix("@\""))
+            .and_then(|n| n.parse::<usize>().ok())
+        {
             let ind = &line[..line.len() - line.trim_start().len()];
             for r in &g.raw[n] {
                 out.push_str(ind);
@@ -492,11 +569,27 @@ fn unions(prog: &mut Program, g: &mut Global) {
             None
         }
         let Some(item) = find_mut(&mut prog.data.working_storage, &u.name) else {
-            g.err(u.pos, format!("UNION {}: only WORKING-STORAGE unions are supported", u.name));
+            g.err(
+                u.pos,
+                format!(
+                    "UNION {}: only WORKING-STORAGE unions are supported",
+                    u.name
+                ),
+            );
             continue;
         };
-        if item.children.iter().any(|c| c.level != 88 && c.redefines.is_some()) {
-            g.err(u.pos, format!("UNION {}: variants overlay each other already; leave out REDEFINES", u.name));
+        if item
+            .children
+            .iter()
+            .any(|c| c.level != 88 && c.redefines.is_some())
+        {
+            g.err(
+                u.pos,
+                format!(
+                    "UNION {}: variants overlay each other already; leave out REDEFINES",
+                    u.name
+                ),
+            );
             continue;
         }
         // largest variant first; the others REDEFINE it
@@ -528,7 +621,13 @@ fn fstrings(prog: &mut Program, g: &mut Global) {
                     let id = match ps.ident() {
                         Ok(id) => id,
                         Err(_) => {
-                            g.err(f.pos, format!("{{{}}}: only a data name can go in an f-string hole", text));
+                            g.err(
+                                f.pos,
+                                format!(
+                                    "{{{}}}: only a data name can go in an f-string hole",
+                                    text
+                                ),
+                            );
                             continue;
                         }
                     };
@@ -536,18 +635,25 @@ fn fstrings(prog: &mut Program, g: &mut Global) {
                         g.err(f.pos, format!("{{{}}}: {} is not declared", text, id.name));
                         continue;
                     };
-                    let temp = |pic: String, moves: &mut Vec<Statement>, extra: &mut Vec<String>| {
-                        let name = format!("CPP-F{}-{}", f.n, k + 1);
-                        extra.push(format!("01 {} PIC {}.", name, pic));
-                        moves.push(stmt(
-                            f.pos,
-                            Stmt::Move { corresponding: false, from: Operand::Ident { ident: id.clone() }, to: vec![Ident::simple(&name, f.pos)] },
-                        ));
-                        format!("FUNCTION TRIM({})", name)
-                    };
+                    let temp =
+                        |pic: String, moves: &mut Vec<Statement>, extra: &mut Vec<String>| {
+                            let name = format!("CPP-F{}-{}", f.n, k + 1);
+                            extra.push(format!("01 {} PIC {}.", name, pic));
+                            moves.push(stmt(
+                                f.pos,
+                                Stmt::Move {
+                                    corresponding: false,
+                                    from: Operand::Ident { ident: id.clone() },
+                                    to: vec![Ident::simple(&name, f.pos)],
+                                },
+                            ));
+                            format!("FUNCTION TRIM({})", name)
+                        };
                     let a = match fmt {
                         Some(pic) => temp(pic.clone(), &mut moves, &mut g.extra_ws),
-                        None if is_numeric(item) => temp(edit_picture(item), &mut moves, &mut g.extra_ws),
+                        None if is_numeric(item) => {
+                            temp(edit_picture(item), &mut moves, &mut g.extra_ws)
+                        }
                         None => format!("FUNCTION TRIM({} TRAILING)", printer::ident(&id)),
                     };
                     args.push(a);
@@ -557,7 +663,10 @@ fn fstrings(prog: &mut Program, g: &mut Global) {
         let text = match args.len() {
             0 => "\" \"".to_string(),
             1 => args.pop().unwrap(),
-            _ => format!("FUNCTION CONCATENATE(\n            {})", args.join(",\n            ")),
+            _ => format!(
+                "FUNCTION CONCATENATE(\n            {})",
+                args.join(",\n            ")
+            ),
         };
         g.fsubst.insert(f.n, text);
         if !moves.is_empty() {
@@ -588,7 +697,10 @@ fn fstrings(prog: &mut Program, g: &mut Global) {
     });
     for f in &g.d.fstrings {
         if pre.contains_key(&f.n) && !placed.contains(&f.n) {
-            g.err(f.pos, "an f-string with numbers in it can only be used in a PROCEDURE DIVISION statement");
+            g.err(
+                f.pos,
+                "an f-string with numbers in it can only be used in a PROCEDURE DIVISION statement",
+            );
         }
     }
 }
@@ -602,20 +714,37 @@ fn raw_markers(prog: &mut Program, g: &mut Global) {
     let kind_of = g.kind_of.clone();
     let channels: HashSet<String> = g.channels.keys().cloned().collect();
     rewrite_program(prog, &mut |st| {
-        let Some((k, arg)) = marker(&st.stmt) else { return vec![st] };
-        let Stmt::Call { using, .. } = &st.stmt else { return vec![st] };
+        let Some((k, arg)) = marker(&st.stmt) else {
+            return vec![st];
+        };
+        let Stmt::Call { using, .. } = &st.stmt else {
+            return vec![st];
+        };
         let mut r = vec![];
         match k.as_str() {
             "GO" => {
-                let Some((kind, rt)) = kind_of.get(&arg) else { return vec![st] };
+                let Some((kind, rt)) = kind_of.get(&arg) else {
+                    return vec![st];
+                };
                 if using.len() != rt.params.len() {
-                    errs.push((st.pos, format!("GO ROUTINE {} passes {} values; it takes {}", arg, using.len(), rt.params.len())));
+                    errs.push((
+                        st.pos,
+                        format!(
+                            "GO ROUTINE {} passes {} values; it takes {}",
+                            arg,
+                            using.len(),
+                            rt.params.len()
+                        ),
+                    ));
                 }
                 r.push("PERFORM CPP-SPAWN".to_string());
                 r.push(format!("MOVE {} TO CPP-T-KIND (CPP-NEW)", kind));
                 r.push("MOVE 1 TO CPP-T-PC (CPP-NEW)".to_string());
                 if !rt.records.is_empty() {
-                    r.push(format!("MOVE CPP-L-{}-TPL TO CPP-L-{}-E (CPP-NEW)", rt.name, rt.name));
+                    r.push(format!(
+                        "MOVE CPP-L-{}-TPL TO CPP-L-{}-E (CPP-NEW)",
+                        rt.name, rt.name
+                    ));
                 }
                 for (a, p) in using.iter().zip(&rt.params) {
                     if let Some(v) = &a.value {
@@ -626,7 +755,11 @@ fn raw_markers(prog: &mut Program, g: &mut Global) {
             "CLOSE" if channels.contains(&arg) => {
                 let c = format!("CPP-CH-{}", arg);
                 r.push(format!("IF {}-CLOSED = 1", c));
-                r.extend(panic_lines("close of closed channel").into_iter().map(|l| format!("    {}", l)));
+                r.extend(
+                    panic_lines("close of closed channel")
+                        .into_iter()
+                        .map(|l| format!("    {}", l)),
+                );
                 r.push("END-IF".into());
                 r.push(format!("MOVE 1 TO {}-CLOSED", c));
                 r.push("ADD 1 TO CPP-EPOCH".into());
@@ -645,7 +778,10 @@ fn raw_markers(prog: &mut Program, g: &mut Global) {
 
 fn panic_lines(msg: &str) -> Vec<String> {
     vec![
-        format!("DISPLAY {} UPON SYSERR", cobol_lit(&format!("panic: {}", msg))),
+        format!(
+            "DISPLAY {} UPON SYSERR",
+            cobol_lit(&format!("panic: {}", msg))
+        ),
         "MOVE 2 TO RETURN-CODE".into(),
         "STOP RUN".into(),
     ]
@@ -662,14 +798,22 @@ struct ParaInfo<'p> {
 
 fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> String {
     if !pd.declaratives.is_empty() {
-        g.err(pd.pos, "DECLARATIVES are not supported in a program with goroutines yet");
+        g.err(
+            pd.pos,
+            "DECLARATIVES are not supported in a program with goroutines yet",
+        );
     }
     // routine locals move into per-slot tables
     let mut tables = vec![];
     for r in &g.d.routines {
         let mut recs = vec![];
         prog.data.working_storage.retain(|it| {
-            if it.name.as_ref().map(|n| r.records.contains(n)).unwrap_or(false) {
+            if it
+                .name
+                .as_ref()
+                .map(|n| r.records.contains(n))
+                .unwrap_or(false)
+            {
                 recs.push(it.clone());
                 false
             } else {
@@ -687,8 +831,17 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
             continue;
         }
         for (pi, p) in s.paragraphs.iter().enumerate() {
-            let native = if p.name.is_empty() { format!("CPP-K1-P{}-{}", si, pi) } else { p.name.clone() };
-            main.push(ParaInfo { name: p.name.clone(), section: s.name.clone(), para: p, native });
+            let native = if p.name.is_empty() {
+                format!("CPP-K1-P{}-{}", si, pi)
+            } else {
+                p.name.clone()
+            };
+            main.push(ParaInfo {
+                name: p.name.clone(),
+                section: s.name.clone(),
+                para: p,
+                native,
+            });
         }
     }
     kinds.push((1, "MAIN".into(), None, main));
@@ -698,8 +851,17 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
         let mut v = vec![];
         if let Some(s) = pd.sections.iter().find(|s| s.name == sec) {
             for (pi, p) in s.paragraphs.iter().enumerate() {
-                let native = if p.name.is_empty() { format!("CPP-K{}-P{}", k, pi) } else { p.name.clone() };
-                v.push(ParaInfo { name: p.name.clone(), section: sec.clone(), para: p, native });
+                let native = if p.name.is_empty() {
+                    format!("CPP-K{}-P{}", k, pi)
+                } else {
+                    p.name.clone()
+                };
+                v.push(ParaInfo {
+                    name: p.name.clone(),
+                    section: sec.clone(),
+                    para: p,
+                    native,
+                });
             }
         }
         kinds.push((k, r.name.clone(), Some(r), v));
@@ -792,36 +954,60 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
     l(&mut s, "MOVE CPP-SELF TO CPP-I");
     l(&mut s, &format!("PERFORM {} TIMES", n));
     l(&mut s, "    ADD 1 TO CPP-I");
-    l(&mut s, &format!("    IF CPP-I > {} MOVE 1 TO CPP-I END-IF", n));
+    l(
+        &mut s,
+        &format!("    IF CPP-I > {} MOVE 1 TO CPP-I END-IF", n),
+    );
     l(&mut s, "    IF CPP-T-STATUS (CPP-I) = 1");
-    l(&mut s, "       OR (CPP-T-STATUS (CPP-I) = 2 AND CPP-T-SEEN (CPP-I) NOT = CPP-EPOCH)");
+    l(
+        &mut s,
+        "       OR (CPP-T-STATUS (CPP-I) = 2 AND CPP-T-SEEN (CPP-I) NOT = CPP-EPOCH)",
+    );
     l(&mut s, "        MOVE CPP-I TO CPP-FOUND");
     l(&mut s, "        EXIT PERFORM");
     l(&mut s, "    END-IF");
     l(&mut s, "END-PERFORM");
     l(&mut s, "IF CPP-FOUND = 0");
-    l(&mut s, "    DISPLAY \"fatal error: all goroutines are asleep - deadlock!\" UPON SYSERR");
+    l(
+        &mut s,
+        "    DISPLAY \"fatal error: all goroutines are asleep - deadlock!\" UPON SYSERR",
+    );
     l(&mut s, "    MOVE 2 TO RETURN-CODE");
     l(&mut s, "    STOP RUN");
     l(&mut s, "END-IF");
     l(&mut s, "MOVE CPP-FOUND TO CPP-SELF");
-    l(&mut s, "IF CPP-T-STATUS (CPP-SELF) = 1 ADD 1 TO CPP-EPOCH END-IF.");
+    l(
+        &mut s,
+        "IF CPP-T-STATUS (CPP-SELF) = 1 ADD 1 TO CPP-EPOCH END-IF.",
+    );
     s.push_str("CPP-RUN.\n");
-    l(&mut s, &format!("GO TO {} DEPENDING ON CPP-T-KIND (CPP-SELF).", dispatch.join(" ")));
+    l(
+        &mut s,
+        &format!(
+            "GO TO {} DEPENDING ON CPP-T-KIND (CPP-SELF).",
+            dispatch.join(" ")
+        ),
+    );
     l(&mut s, "DISPLAY \"cobolpp: bad task kind\" UPON SYSERR");
     l(&mut s, "STOP RUN.");
     s.push_str(&sm_text);
     s.push_str(&native_text);
     s.push_str("CPP-HELPERS SECTION.\nCPP-SPAWN.\n");
     l(&mut s, "MOVE 0 TO CPP-NEW");
-    l(&mut s, &format!("PERFORM VARYING CPP-I FROM 1 BY 1 UNTIL CPP-I > {}", n));
+    l(
+        &mut s,
+        &format!("PERFORM VARYING CPP-I FROM 1 BY 1 UNTIL CPP-I > {}", n),
+    );
     l(&mut s, "    IF CPP-T-STATUS (CPP-I) = 0");
     l(&mut s, "        MOVE CPP-I TO CPP-NEW");
     l(&mut s, "        EXIT PERFORM");
     l(&mut s, "    END-IF");
     l(&mut s, "END-PERFORM");
     l(&mut s, "IF CPP-NEW = 0");
-    for p in panic_lines(&format!("more than {} goroutines at once (cobolpp --max-routines)", n)) {
+    for p in panic_lines(&format!(
+        "more than {} goroutines at once, main included (cobolpp --max-routines)",
+        n
+    )) {
         l(&mut s, &format!("    {}", p));
     }
     l(&mut s, "END-IF");
@@ -848,7 +1034,8 @@ fn relevel(it: &mut DataItem, depth: u8, g: &mut Global, template: bool) {
                 o.min = o.max;
             }
         }
-        it.children.retain(|c| c.level != 88 && c.level != 66 && c.redefines.is_none());
+        it.children
+            .retain(|c| c.level != 88 && c.level != 66 && c.redefines.is_none());
     }
     for c in &mut it.children {
         relevel(c, depth + 1, g, template);
@@ -856,7 +1043,10 @@ fn relevel(it: &mut DataItem, depth: u8, g: &mut Global, template: bool) {
 }
 
 fn locals_table(r: &Routine, recs: Vec<DataItem>, g: &mut Global) -> Vec<String> {
-    let mut v = vec![format!("01 CPP-L-{}.", r.name), format!("   05 CPP-L-{}-E OCCURS {}.", r.name, g.opts.max_routines)];
+    let mut v = vec![
+        format!("01 CPP-L-{}.", r.name),
+        format!("   05 CPP-L-{}-E OCCURS {}.", r.name, g.opts.max_routines),
+    ];
     let mut tpl = vec![format!("01 CPP-L-{}-TPL.", r.name)];
     for rec in recs {
         let mut a = rec.clone();
@@ -905,7 +1095,13 @@ struct Sm<'a, 'g, 'p> {
 }
 
 impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
-    fn new(k: usize, name: &str, routine: bool, paras: &'p [ParaInfo<'p>], g: &'g mut Global<'a>) -> Self {
+    fn new(
+        k: usize,
+        name: &str,
+        routine: bool,
+        paras: &'p [ParaInfo<'p>],
+        g: &'g mut Global<'a>,
+    ) -> Self {
         let mut sections: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, p) in paras.iter().enumerate() {
             if !p.section.is_empty() {
@@ -966,10 +1162,16 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
     /// Paragraph indexes a PERFORM target covers.
     fn range(&self, t: &PerformTarget) -> Option<(usize, usize)> {
         let first = |n: &str| -> Option<usize> {
-            self.paras.iter().position(|p| p.name == n).or_else(|| self.sections.get(n).and_then(|v| v.first().cloned()))
+            self.paras
+                .iter()
+                .position(|p| p.name == n)
+                .or_else(|| self.sections.get(n).and_then(|v| v.first().cloned()))
         };
         let last = |n: &str| -> Option<usize> {
-            self.paras.iter().position(|p| p.name == n).or_else(|| self.sections.get(n).and_then(|v| v.last().cloned()))
+            self.paras
+                .iter()
+                .position(|p| p.name == n)
+                .or_else(|| self.sections.get(n).and_then(|v| v.last().cloned()))
         };
         let a = first(&t.from)?;
         let b = match &t.thru {
@@ -981,12 +1183,18 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
 
     fn blocks(&self, st: &Statement) -> bool {
         any_stmt(st, &|s| match &s.stmt {
-            Stmt::Call { .. } => matches!(marker(&s.stmt), Some((k, _)) if k != "GO" && k != "CLOSE"),
+            Stmt::Call { .. } => {
+                matches!(marker(&s.stmt), Some((k, _)) if k != "GO" && k != "CLOSE")
+            }
             Stmt::Evaluate { .. } => is_select(&s.stmt),
             Stmt::GoTo { .. } => true,
             Stmt::GoBack { .. } => self.routine,
-            Stmt::Exit { kind: ExitKind::Program { .. } } => self.routine,
-            Stmt::Perform { target: Some(t), .. } => match self.range(t) {
+            Stmt::Exit {
+                kind: ExitKind::Program { .. },
+            } => self.routine,
+            Stmt::Perform {
+                target: Some(t), ..
+            } => match self.range(t) {
                 Some((a, b)) => (a..=b).any(|i| self.sm.contains(&i)),
                 None => false,
             },
@@ -996,14 +1204,27 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
 
     fn escapes(st: &Statement, in_loop: bool) -> bool {
         match &st.stmt {
-            Stmt::Exit { kind: ExitKind::Paragraph | ExitKind::Section } | Stmt::NextSentence => return true,
-            Stmt::Exit { kind: ExitKind::Perform { .. } } => return !in_loop,
-            Stmt::If { then: Branch::NextSentence, .. } => return true,
-            Stmt::If { otherwise: Some(Branch::NextSentence), .. } => return true,
+            Stmt::Exit {
+                kind: ExitKind::Paragraph | ExitKind::Section,
+            }
+            | Stmt::NextSentence => return true,
+            Stmt::Exit {
+                kind: ExitKind::Perform { .. },
+            } => return !in_loop,
+            Stmt::If {
+                then: Branch::NextSentence,
+                ..
+            } => return true,
+            Stmt::If {
+                otherwise: Some(Branch::NextSentence),
+                ..
+            } => return true,
             _ => {}
         }
         let inner_loop = in_loop || matches!(&st.stmt, Stmt::Perform { body: Some(_), .. });
-        children(&st.stmt).iter().any(|b| b.iter().any(|s| Self::escapes(s, inner_loop)))
+        children(&st.stmt)
+            .iter()
+            .any(|b| b.iter().any(|s| Self::escapes(s, inner_loop)))
     }
 
     fn flatten(&self, st: &Statement) -> bool {
@@ -1017,7 +1238,11 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 if self.sm.contains(&i) {
                     continue;
                 }
-                let b = p.para.sentences.iter().any(|se| se.statements.iter().any(|st| self.blocks(st)));
+                let b = p
+                    .para
+                    .sentences
+                    .iter()
+                    .any(|se| se.statements.iter().any(|st| self.blocks(st)));
                 if b {
                     self.sm.insert(i);
                     changed = true;
@@ -1062,15 +1287,24 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             }
         }
         let secs: Vec<String> = self.sections.keys().cloned().collect();
-        let sec_end: HashMap<String, String> = secs.into_iter().map(|s| (s, self.label())).collect();
+        let sec_end: HashMap<String, String> =
+            secs.into_iter().map(|s| (s, self.label())).collect();
         for i in 0..self.paras.len() {
             let p = &self.paras[i];
             self.start(&entries[i]);
             let para_end = self.label();
-            let section_end = sec_end.get(&p.section).cloned().unwrap_or_else(|| para_end.clone());
+            let section_end = sec_end
+                .get(&p.section)
+                .cloned()
+                .unwrap_or_else(|| para_end.clone());
             if self.sm.contains(&i) {
                 for se in &p.para.sentences {
-                    let c = Ctx { sentence_end: self.label(), para_end: para_end.clone(), section_end: section_end.clone(), lp: None };
+                    let c = Ctx {
+                        sentence_end: self.label(),
+                        para_end: para_end.clone(),
+                        section_end: section_end.clone(),
+                        lp: None,
+                    };
                     for st in &se.statements {
                         self.stmt(st, &c);
                     }
@@ -1085,13 +1319,20 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             if self.used.contains(&para_end) {
                 self.start(&para_end);
             }
-            let last_of_section = self.sections.get(&p.section).map(|v| *v.last().unwrap() == i).unwrap_or(false);
+            let last_of_section = self
+                .sections
+                .get(&p.section)
+                .map(|v| *v.last().unwrap() == i)
+                .unwrap_or(false);
             if last_of_section && self.used.contains(&section_end) {
                 self.start(&section_end);
             }
             if ends.contains(&i) {
                 self.line("MOVE CPP-T-SP (CPP-SELF) TO CPP-SPX");
-                self.line(format!("IF CPP-SPX > 0 AND CPP-T-REND (CPP-SELF, CPP-SPX) = {}", i + 1));
+                self.line(format!(
+                    "IF CPP-SPX > 0 AND CPP-T-REND (CPP-SELF, CPP-SPX) = {}",
+                    i + 1
+                ));
                 self.line("    MOVE CPP-T-RPC (CPP-SELF, CPP-SPX) TO CPP-T-PC (CPP-SELF)");
                 self.line("    SUBTRACT 1 FROM CPP-T-SP (CPP-SELF)");
                 self.line(format!("    GO TO CPP-K{}", self.k));
@@ -1112,8 +1353,14 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
     }
 
     fn text(&self) -> String {
-        let mut s = format!("*> ---- {}\nCPP-K{}.\n    MOVE CPP-T-PC (CPP-SELF) TO CPP-PCX\n", self.name, self.k);
-        s.push_str(&format!("    GO TO {} DEPENDING ON CPP-PCX.\n", self.pcs.join("\n          ")));
+        let mut s = format!(
+            "*> ---- {}\nCPP-K{}.\n    MOVE CPP-T-PC (CPP-SELF) TO CPP-PCX\n",
+            self.name, self.k
+        );
+        s.push_str(&format!(
+            "    GO TO {} DEPENDING ON CPP-PCX.\n",
+            self.pcs.join("\n          ")
+        ));
         s.push_str("    DISPLAY \"cobolpp: bad resume point\" UPON SYSERR\n    STOP RUN.\n");
         for l in &self.out {
             s.push_str(l);
@@ -1130,7 +1377,11 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             if self.sm.contains(&i) {
                 continue;
             }
-            let sec = if p.section.is_empty() { format!("CPP-NATIVE-{}", self.k) } else { p.section.clone() };
+            let sec = if p.section.is_empty() {
+                format!("CPP-NATIVE-{}", self.k)
+            } else {
+                p.section.clone()
+            };
             if cur.as_ref() != Some(&sec) {
                 s.push_str(&format!("{} SECTION.\n", sec));
                 cur = Some(sec);
@@ -1157,7 +1408,13 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
     }
 
     fn go(l: &str, pos: Pos) -> Vec<Statement> {
-        vec![stmt(pos, Stmt::GoTo { targets: vec![l.to_string()], depending: None })]
+        vec![stmt(
+            pos,
+            Stmt::GoTo {
+                targets: vec![l.to_string()],
+                depending: None,
+            },
+        )]
     }
 
     fn stmts(&mut self, v: &[Statement], c: &Ctx) {
@@ -1181,15 +1438,23 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             return;
         }
         match &st.stmt {
-            Stmt::If { cond, then, otherwise } => {
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
                 let (lt, le, lend) = (self.label(), self.label(), self.label());
                 self.used.insert(lt.clone());
                 self.used.insert(le.clone());
                 self.print_with_gotos(
                     Stmt::If {
                         cond: cond.clone(),
-                        then: Branch::Statements { body: Self::go(&lt, pos) },
-                        otherwise: Some(Branch::Statements { body: Self::go(&le, pos) }),
+                        then: Branch::Statements {
+                            body: Self::go(&lt, pos),
+                        },
+                        otherwise: Some(Branch::Statements {
+                            body: Self::go(&le, pos),
+                        }),
                     },
                     pos,
                 );
@@ -1202,16 +1467,30 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 }
                 self.start(&lend);
             }
-            Stmt::Evaluate { subjects, whens, other } => {
+            Stmt::Evaluate {
+                subjects,
+                whens,
+                other,
+            } => {
                 let lend = self.label();
                 let ls: Vec<String> = whens.iter().map(|_| self.label()).collect();
                 let lo = self.label();
                 let w2: Vec<WhenClause> = whens
                     .iter()
                     .zip(&ls)
-                    .map(|(w, l)| WhenClause { conditions: w.conditions.clone(), body: Self::go(l, pos) })
+                    .map(|(w, l)| WhenClause {
+                        conditions: w.conditions.clone(),
+                        body: Self::go(l, pos),
+                    })
                     .collect();
-                self.print_with_gotos(Stmt::Evaluate { subjects: subjects.clone(), whens: w2, other: Some(Self::go(&lo, pos)) }, pos);
+                self.print_with_gotos(
+                    Stmt::Evaluate {
+                        subjects: subjects.clone(),
+                        whens: w2,
+                        other: Some(Self::go(&lo, pos)),
+                    },
+                    pos,
+                );
                 for (w, l) in whens.iter().zip(&ls) {
                     self.start(l);
                     self.stmts(&w.body, c);
@@ -1223,18 +1502,33 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 }
                 self.start(&lend);
             }
-            Stmt::Perform { target: None, kind, body: Some(b) } => self.looped(kind, Body::Stmts(b), c, pos),
-            Stmt::Perform { target: Some(t), kind, body: None } => self.looped(kind, Body::Call(t, pos), c, pos),
+            Stmt::Perform {
+                target: None,
+                kind,
+                body: Some(b),
+            } => self.looped(kind, Body::Stmts(b), c, pos),
+            Stmt::Perform {
+                target: Some(t),
+                kind,
+                body: None,
+            } => self.looped(kind, Body::Call(t, pos), c, pos),
             Stmt::GoTo { targets, depending } => {
                 let mut ls = vec![];
                 for t in targets {
                     match self.entry.get(t) {
                         Some(l) => ls.push(l.clone()),
-                        None => self.g.err(pos, format!("GO TO {}: no such paragraph in {}", t, self.name)),
+                        None => self.g.err(
+                            pos,
+                            format!("GO TO {}: no such paragraph in {}", t, self.name),
+                        ),
                     }
                 }
                 match depending {
-                    Some(d) => self.line(format!("GO TO {} DEPENDING ON {}", ls.join(" "), printer::ident(d))),
+                    Some(d) => self.line(format!(
+                        "GO TO {} DEPENDING ON {}",
+                        ls.join(" "),
+                        printer::ident(d)
+                    )),
                     None => self.line(format!("GO TO {}", ls.join(" "))),
                 }
             }
@@ -1254,8 +1548,15 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             Stmt::GoBack { .. } => self.line("GO TO CPP-EXIT"),
             Stmt::NextSentence => self.goto(&c.sentence_end),
             other => {
-                let verb = format!("{:?}", other).split([' ', '{']).next().unwrap_or("").to_uppercase();
-                self.g.err(pos, format!("a {} statement can't wait on a channel yet: move the SEND/RECEIVE/SELECT out of it", verb));
+                let verb = format!("{:?}", other)
+                    .split([' ', '{'])
+                    .next()
+                    .unwrap_or("")
+                    .to_uppercase();
+                self.g.err(
+                    pos,
+                    format!("a SEND, RECEIVE, SELECT, YIELD or WAIT inside {}'s AT END/ON SIZE ERROR/SEARCH phrases isn't supported yet; move it after the {}", verb, verb),
+                );
                 self.native(st);
             }
         }
@@ -1277,7 +1578,13 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
 
     fn call(&mut self, t: &PerformTarget, pos: Pos) {
         let Some((a, b)) = self.range(t) else {
-            self.g.err(pos, format!("PERFORM {}: no such paragraph or section in {}", t.from, self.name));
+            self.g.err(
+                pos,
+                format!(
+                    "PERFORM {}: no such paragraph or section in {}",
+                    t.from, self.name
+                ),
+            );
             return;
         };
         let ret = self.label();
@@ -1286,14 +1593,22 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
         self.line("MOVE CPP-T-SP (CPP-SELF) TO CPP-SPX");
         self.line("ADD 1 TO CPP-SPX");
         self.line(format!("IF CPP-SPX > {}", depth));
-        for l in panic_lines(&format!("PERFORM nested deeper than {} in a goroutine (cobolpp --stack-depth)", depth)) {
+        for l in panic_lines(&format!(
+            "PERFORM nested deeper than {} in a goroutine (cobolpp --stack-depth)",
+            depth
+        )) {
             self.line(format!("    {}", l));
         }
         self.line("END-IF");
         self.line("MOVE CPP-SPX TO CPP-T-SP (CPP-SELF)");
         self.line(format!("MOVE {} TO CPP-T-RPC (CPP-SELF, CPP-SPX)", pc));
         self.line(format!("MOVE {} TO CPP-T-REND (CPP-SELF, CPP-SPX)", b + 1));
-        let e = self.entry.get(&self.paras[a].name).cloned().or_else(|| self.entry.get(&t.from).cloned()).unwrap_or_default();
+        let e = self
+            .entry
+            .get(&self.paras[a].name)
+            .cloned()
+            .or_else(|| self.entry.get(&t.from).cloned())
+            .unwrap_or_default();
         self.goto(&e);
         self.start(&ret);
     }
@@ -1306,7 +1621,9 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
     fn assign(&self, var: &Ident, e: &Expr) -> String {
         let v = printer::ident(var);
         match e {
-            Expr::Operand { operand } if self.g.indexes.contains(&var.name) => format!("SET {} TO {}", v, printer::operand(operand)),
+            Expr::Operand { operand } if self.g.indexes.contains(&var.name) => {
+                format!("SET {} TO {}", v, printer::operand(operand))
+            }
             Expr::Operand { operand } => format!("MOVE {} TO {}", printer::operand(operand), v),
             _ => format!("COMPUTE {} = {}", v, printer::expr(e)),
         }
@@ -1315,7 +1632,9 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
     fn increment(&self, var: &Ident, by: &Expr) -> String {
         let v = printer::ident(var);
         match by {
-            Expr::Operand { operand } if self.g.indexes.contains(&var.name) => format!("SET {} UP BY {}", v, printer::operand(operand)),
+            Expr::Operand { operand } if self.g.indexes.contains(&var.name) => {
+                format!("SET {} UP BY {}", v, printer::operand(operand))
+            }
             Expr::Operand { operand } => format!("ADD {} TO {}", printer::operand(operand), v),
             _ => format!("COMPUTE {} = {} + ({})", v, v, printer::expr(by)),
         }
@@ -1323,7 +1642,16 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
 
     fn cond_goto(&mut self, cond: &Cond, l: &str, pos: Pos) {
         self.used.insert(l.to_string());
-        self.print_with_gotos(Stmt::If { cond: cond.clone(), then: Branch::Statements { body: Self::go(l, pos) }, otherwise: None }, pos);
+        self.print_with_gotos(
+            Stmt::If {
+                cond: cond.clone(),
+                then: Branch::Statements {
+                    body: Self::go(l, pos),
+                },
+                otherwise: None,
+            },
+            pos,
+        );
     }
 
     fn looped(&mut self, kind: &PerformKind, body: Body, c: &Ctx, pos: Pos) {
@@ -1356,7 +1684,14 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             PerformKind::Until { test_after, cond } => {
                 let (top, test, end) = (self.label(), self.label(), self.label());
                 if matches!(body, Body::Stmts(_)) {
-                    inner.lp = Some((if *test_after { test.clone() } else { top.clone() }, end.clone()));
+                    inner.lp = Some((
+                        if *test_after {
+                            test.clone()
+                        } else {
+                            top.clone()
+                        },
+                        end.clone(),
+                    ));
                 }
                 self.start(&top);
                 if !test_after {
@@ -1381,7 +1716,10 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 self.goto(&top);
                 self.start(&end);
             }
-            PerformKind::Varying { test_after, clauses } => {
+            PerformKind::Varying {
+                test_after,
+                clauses,
+            } => {
                 let end = self.label();
                 if *test_after {
                     if clauses.len() != 1 {
@@ -1411,7 +1749,16 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn varying(&mut self, cl: &[VaryingClause], i: usize, out: &str, end: &str, body: &Body, c: &Ctx, pos: Pos) {
+    fn varying(
+        &mut self,
+        cl: &[VaryingClause],
+        i: usize,
+        out: &str,
+        end: &str,
+        body: &Body,
+        c: &Ctx,
+        pos: Pos,
+    ) {
         let (top, inc) = (self.label(), self.label());
         let a = self.assign(&cl[i].var, &cl[i].from);
         self.line(a);
@@ -1451,7 +1798,12 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             v.push(format!("MOVE {}-V ({}-HEAD) TO {}", p, p, x));
         }
         v.push(format!("ADD 1 TO {}-HEAD", p));
-        v.push(format!("IF {}-HEAD > {} MOVE 1 TO {}-HEAD END-IF", p, c.cap.max(1), p));
+        v.push(format!(
+            "IF {}-HEAD > {} MOVE 1 TO {}-HEAD END-IF",
+            p,
+            c.cap.max(1),
+            p
+        ));
         v.push(format!("SUBTRACT 1 FROM {}-N", p));
         v.push("ADD 1 TO CPP-EPOCH".into());
         v
@@ -1462,7 +1814,12 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
         vec![
             format!("MOVE {} TO {}-V ({}-TAIL)", stage, p, p),
             format!("ADD 1 TO {}-TAIL", p),
-            format!("IF {}-TAIL > {} MOVE 1 TO {}-TAIL END-IF", p, c.cap.max(1), p),
+            format!(
+                "IF {}-TAIL > {} MOVE 1 TO {}-TAIL END-IF",
+                p,
+                c.cap.max(1),
+                p
+            ),
             format!("ADD 1 TO {}-N", p),
             "ADD 1 TO CPP-EPOCH".into(),
         ]
@@ -1522,9 +1879,23 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 let Some(c) = self.chan(a, pos) else { return };
                 let into = Self::using0(st);
                 let hs = handlers_of(&st.stmt);
-                let closed_body: Vec<Statement> = hs.iter().filter(|h| !h.not).flat_map(|h| h.body.clone()).collect();
-                let ok_body: Vec<Statement> = hs.iter().filter(|h| h.not).flat_map(|h| h.body.clone()).collect();
-                let (first, resume, lok, lclosed, next) = (self.label(), self.label(), self.label(), self.label(), self.label());
+                let closed_body: Vec<Statement> = hs
+                    .iter()
+                    .filter(|h| !h.not)
+                    .flat_map(|h| h.body.clone())
+                    .collect();
+                let ok_body: Vec<Statement> = hs
+                    .iter()
+                    .filter(|h| h.not)
+                    .flat_map(|h| h.body.clone())
+                    .collect();
+                let (first, resume, lok, lclosed, next) = (
+                    self.label(),
+                    self.label(),
+                    self.label(),
+                    self.label(),
+                    self.label(),
+                );
                 let p = format!("CPP-CH-{}", c.name);
                 for (lab, registered) in [(first.clone(), false), (resume.clone(), true)] {
                     self.start(&lab);
@@ -1571,13 +1942,17 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 self.block_at(&next);
                 self.start(&next);
             }
-            _ => self.g.err(pos, format!("internal: unexpected marker {}", k)),
+            _ => self
+                .g
+                .err(pos, format!("internal: unexpected marker {}", k)),
         }
     }
 
     fn select(&mut self, st: &Statement, c: &Ctx) {
         let pos = st.pos;
-        let Stmt::Evaluate { whens, other, .. } = &st.stmt else { return };
+        let Stmt::Evaluate { whens, other, .. } = &st.stmt else {
+            return;
+        };
         struct Case {
             recv: bool,
             ch: Channel,
@@ -1587,22 +1962,44 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
         }
         let mut cases = vec![];
         for w in whens {
-            let Some(first) = w.body.first() else { continue };
+            let Some(first) = w.body.first() else {
+                continue;
+            };
             let Some((k, a)) = marker(&first.stmt) else {
                 self.g.err(pos, "internal: SELECT case without its marker");
                 continue;
             };
-            let Some(ch) = self.chan(&a, pos) else { continue };
+            let Some(ch) = self.chan(&a, pos) else {
+                continue;
+            };
             let label = self.label();
-            cases.push(Case { recv: k == "CASE-RECV", ch, arg: Self::using0(first), label, body: w.body[1..].to_vec() });
+            cases.push(Case {
+                recv: k == "CASE-RECV",
+                ch,
+                arg: Self::using0(first),
+                label,
+                body: w.body[1..].to_vec(),
+            });
         }
-        let (first, resume, lother, lend) = (self.label(), self.label(), self.label(), self.label());
-        let recv_chans: Vec<String> = cases.iter().filter(|c| c.recv).map(|c| format!("CPP-CH-{}", c.ch.name)).collect();
+        let (first, resume, lother, lend) =
+            (self.label(), self.label(), self.label(), self.label());
+        let recv_chans: Vec<String> = cases
+            .iter()
+            .filter(|c| c.recv)
+            .map(|c| format!("CPP-CH-{}", c.ch.name))
+            .collect();
         for (lab, registered) in [(first.clone(), false), (resume.clone(), true)] {
             self.start(&lab);
             for cs in &cases {
                 let p = format!("CPP-CH-{}", cs.ch.name);
-                let dereg: Vec<String> = if registered { recv_chans.iter().map(|r| format!("    SUBTRACT 1 FROM {}-WAIT", r)).collect() } else { vec![] };
+                let dereg: Vec<String> = if registered {
+                    recv_chans
+                        .iter()
+                        .map(|r| format!("    SUBTRACT 1 FROM {}-WAIT", r))
+                        .collect()
+                } else {
+                    vec![]
+                };
                 if cs.recv {
                     self.line(format!("IF {}-N > 0", p));
                     for l in &dereg {
@@ -1666,7 +2063,10 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
 }
 
 fn collect_targets(st: &Statement, f: &mut dyn FnMut(&PerformTarget)) {
-    if let Stmt::Perform { target: Some(t), .. } = &st.stmt {
+    if let Stmt::Perform {
+        target: Some(t), ..
+    } = &st.stmt
+    {
         f(t);
     }
     for b in children(&st.stmt) {

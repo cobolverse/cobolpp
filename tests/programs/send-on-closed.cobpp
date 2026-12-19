@@ -1,0 +1,16 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CLOSEDSEND.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 C CHANNEL CAPACITY 2 PIC 9.
+       01 X PIC 9.
+       PROCEDURE DIVISION.
+           SEND 1 TO C
+           CLOSE C
+           RECEIVE C INTO X
+           DISPLAY "buffered value still arrives after CLOSE: " X
+           RECEIVE C INTO X
+               ON CLOSED DISPLAY "then the channel reports closed"
+           END-RECEIVE
+           SEND 2 TO C
+           STOP RUN.

@@ -79,7 +79,13 @@ fn main() {
             let cob = dir.join(format!("{}.cob", stem));
             let exe = dir.join(&stem);
             std::fs::write(&cob, text).unwrap();
-            let st = Command::new("cobc").arg("-x").arg("-o").arg(&exe).args(&cobc_extra).arg(&cob).status();
+            let st = Command::new("cobc")
+                .arg("-x")
+                .arg("-o")
+                .arg(&exe)
+                .args(&cobc_extra)
+                .arg(&cob)
+                .status();
             match st {
                 Ok(s) if s.success() => {}
                 Ok(_) => {
@@ -91,7 +97,10 @@ fn main() {
                     exit(1)
                 }
             }
-            let code = Command::new(&exe).status().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+            let code = Command::new(&exe)
+                .status()
+                .map(|s| s.code().unwrap_or(1))
+                .unwrap_or(1);
             let _ = std::fs::remove_dir_all(&dir);
             exit(code);
         }

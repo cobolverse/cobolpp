@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GnuCOBOL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnucobol3 || sudo apt-get install -y gnucobol
+          cobc --version | head -1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test (translate, compile and run every example)
+        run: cargo test
+      - name: Show one translation
+        run: cargo run -q -- examples/ping-pong.cobpp | head -80

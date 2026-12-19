@@ -1,0 +1,8 @@
+circle r=10 area=314.15
+rect 4x5 20
+triangle 21.00, {braces} kept
+slow down
+a value no WHEN covers stops the program:
+--- stderr
+panic: MATCH TRAFFIC: no case for BLUE  
+--- exit 2

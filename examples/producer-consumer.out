@@ -1,0 +1,21 @@
+produce 1
+produce 2
+produce 3
+produce 4
+    consume 1
+    consume 2
+    consume 3
+produce 5
+produce 6
+produce 7
+    consume 4
+    consume 5
+    consume 6
+produce 8
+produce 9
+produce 10
+    consume 7
+    consume 8
+    consume 9
+    consume 10
+consumer is done, total 55

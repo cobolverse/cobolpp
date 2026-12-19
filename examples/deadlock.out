@@ -1,0 +1,4 @@
+waiting for a value that never comes
+--- stderr
+fatal error: all goroutines are asleep - deadlock!
+--- exit 2

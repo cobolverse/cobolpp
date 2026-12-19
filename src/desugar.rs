@@ -58,7 +58,11 @@ pub enum FPart {
     Lit(String),
     /// A `{name}` hole: its tokens (renamed in a routine) and an optional
     /// PICTURE after a colon (`{AMOUNT:$$,$$9.99}`).
-    Hole { toks: Vec<Token>, text: String, fmt: Option<String> },
+    Hole {
+        toks: Vec<Token>,
+        text: String,
+        fmt: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -85,11 +89,55 @@ pub const MARK_PREFIX: &str = "CPP:";
 /// Words that start a statement (or end a condition): a WAIT UNTIL condition
 /// runs up to the first of these.
 const VERBS: &[&str] = &[
-    "ACCEPT", "ADD", "ALTER", "CALL", "CANCEL", "CLOSE", "COMPUTE", "CONTINUE", "DELETE", "DISPLAY", "DIVIDE",
-    "EVALUATE", "EXIT", "GO", "GOBACK", "IF", "INITIALIZE", "INSPECT", "MERGE", "MOVE", "MULTIPLY", "OPEN",
-    "PERFORM", "READ", "RELEASE", "RETURN", "REWRITE", "SEARCH", "SET", "SORT", "START", "STOP", "STRING",
-    "SUBTRACT", "UNSTRING", "WRITE", "ELSE", "WHEN", "SEND", "RECEIVE", "YIELD", "WAIT", "SELECT", "MATCH",
-    "NOT", "ALLOCATE", "FREE", "ENTRY", "EXEC",
+    "ACCEPT",
+    "ADD",
+    "ALTER",
+    "CALL",
+    "CANCEL",
+    "CLOSE",
+    "COMPUTE",
+    "CONTINUE",
+    "DELETE",
+    "DISPLAY",
+    "DIVIDE",
+    "EVALUATE",
+    "EXIT",
+    "GO",
+    "GOBACK",
+    "IF",
+    "INITIALIZE",
+    "INSPECT",
+    "MERGE",
+    "MOVE",
+    "MULTIPLY",
+    "OPEN",
+    "PERFORM",
+    "READ",
+    "RELEASE",
+    "RETURN",
+    "REWRITE",
+    "SEARCH",
+    "SET",
+    "SORT",
+    "START",
+    "STOP",
+    "STRING",
+    "SUBTRACT",
+    "UNSTRING",
+    "WRITE",
+    "ELSE",
+    "WHEN",
+    "SEND",
+    "RECEIVE",
+    "YIELD",
+    "WAIT",
+    "SELECT",
+    "MATCH",
+    "NOT",
+    "ALLOCATE",
+    "FREE",
+    "ENTRY",
+    "EXEC",
 ];
 
 fn is_verb(t: &Token) -> bool {
@@ -157,9 +205,34 @@ fn ident_end(t: &[Token], i: usize) -> usize {
 }
 
 const LEVEL_CLAUSES: &[&str] = &[
-    "PIC", "PICTURE", "REDEFINES", "USAGE", "VALUE", "VALUES", "OCCURS", "COMP", "COMP-3", "COMP-5", "BINARY",
-    "PACKED-DECIMAL", "SIGN", "JUSTIFIED", "JUST", "BLANK", "SYNC", "SYNCHRONIZED", "EXTERNAL", "GLOBAL", "INDEX",
-    "POINTER", "CHANNEL", "WAIT-GROUP", "UNION", "WHEN", "DISPLAY", "IS",
+    "PIC",
+    "PICTURE",
+    "REDEFINES",
+    "USAGE",
+    "VALUE",
+    "VALUES",
+    "OCCURS",
+    "COMP",
+    "COMP-3",
+    "COMP-5",
+    "BINARY",
+    "PACKED-DECIMAL",
+    "SIGN",
+    "JUSTIFIED",
+    "JUST",
+    "BLANK",
+    "SYNC",
+    "SYNCHRONIZED",
+    "EXTERNAL",
+    "GLOBAL",
+    "INDEX",
+    "POINTER",
+    "CHANNEL",
+    "WAIT-GROUP",
+    "UNION",
+    "WHEN",
+    "DISPLAY",
+    "IS",
 ];
 
 fn entry_name(t: &[Token], start: usize) -> Option<String> {
@@ -233,7 +306,8 @@ impl<'a> Ctx<'a> {
     fn stage(&mut self, ch: &Channel, pos: Pos) -> String {
         self.sites += 1;
         let name = format!("CPP-S{}", self.sites);
-        self.decls.extend(gen(&format!("01 {} {}.", name, ch.elem), pos));
+        self.decls
+            .extend(gen(&format!("01 {} {}.", name, ch.elem), pos));
         name
     }
 }
@@ -242,10 +316,14 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     let mut out = Desugared::default();
     for t in &toks {
         if t.kind == TokKind::Word && t.up.starts_with("CPP-") {
-            out.diagnostics.push(Diagnostic::error(t.pos, format!("{}: names starting CPP- are reserved for COBOL++", t.up)));
+            out.diagnostics.push(Diagnostic::error(
+                t.pos,
+                format!("{}: names starting CPP- are reserved for COBOL++", t.up),
+            ));
         }
     }
-    let pd = (0..toks.len().saturating_sub(1)).find(|&i| w(&toks[i], "PROCEDURE") && w(&toks[i + 1], "DIVISION"));
+    let pd = (0..toks.len().saturating_sub(1))
+        .find(|&i| w(&toks[i], "PROCEDURE") && w(&toks[i + 1], "DIVISION"));
     let pd = match pd {
         Some(p) => p,
         None => {
@@ -253,7 +331,9 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             return out;
         }
     };
-    let hdr_end = (pd..toks.len()).find(|&i| toks[i].kind == TokKind::Period).unwrap_or(toks.len() - 1);
+    let hdr_end = (pd..toks.len())
+        .find(|&i| toks[i].kind == TokKind::Period)
+        .unwrap_or(toks.len() - 1);
     let prog_end = (hdr_end..toks.len().saturating_sub(1))
         .find(|&i| w(&toks[i], "END") && w(&toks[i + 1], "PROGRAM"))
         .unwrap_or(toks.len());
@@ -264,7 +344,12 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     let mut i = hdr_end + 1;
     while i < prog_end {
         let sentence_start = toks[i - 1].kind == TokKind::Period;
-        if sentence_start && w(&toks[i], "ROUTINE") && i + 2 < prog_end && toks[i + 1].kind == TokKind::Word && period_at(&toks, i + 2) {
+        if sentence_start
+            && w(&toks[i], "ROUTINE")
+            && i + 2 < prog_end
+            && toks[i + 1].kind == TokKind::Word
+            && period_at(&toks, i + 2)
+        {
             let name = toks[i + 1].up.clone();
             let pos = toks[i].pos;
             let mut j = i + 3;
@@ -272,7 +357,10 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                 j += 1;
             }
             if j + 1 >= prog_end {
-                out.diagnostics.push(Diagnostic::error(pos, format!("ROUTINE {} has no END ROUTINE", name)));
+                out.diagnostics.push(Diagnostic::error(
+                    pos,
+                    format!("ROUTINE {} has no END ROUTINE", name),
+                ));
                 break;
             }
             let inner = &toks[i + 3..j];
@@ -280,24 +368,35 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             if end < prog_end && toks[end].kind == TokKind::Word && toks[end].up == name {
                 end += 1;
             } else if end < prog_end && toks[end].kind == TokKind::Word {
-                out.diagnostics.push(Diagnostic::error(toks[end].pos, format!("END ROUTINE {} closes ROUTINE {}", toks[end].up, name)));
+                out.diagnostics.push(Diagnostic::error(
+                    toks[end].pos,
+                    format!("END ROUTINE {} closes ROUTINE {}", toks[end].up, name),
+                ));
                 end += 1;
             }
             if period_at(&toks, end) {
                 end += 1;
             }
             // split: [DATA DIVISION.] [xxx-STORAGE SECTION.] entries PROCEDURE DIVISION [USING ...]. body
-            let pdi = (0..inner.len().saturating_sub(1)).find(|&k| w(&inner[k], "PROCEDURE") && w(&inner[k + 1], "DIVISION"));
+            let pdi = (0..inner.len().saturating_sub(1))
+                .find(|&k| w(&inner[k], "PROCEDURE") && w(&inner[k + 1], "DIVISION"));
             let (data, using, body) = match pdi {
                 Some(k) => {
-                    let hend = (k..inner.len()).find(|&m| inner[m].kind == TokKind::Period).unwrap_or(inner.len() - 1);
+                    let hend = (k..inner.len())
+                        .find(|&m| inner[m].kind == TokKind::Period)
+                        .unwrap_or(inner.len() - 1);
                     let mut using = vec![];
                     let mut m = k + 2;
                     if word_at(inner, m, "USING") {
                         m += 1;
                         while m < hend {
                             let t = &inner[m];
-                            if t.kind == TokKind::Word && !matches!(t.up.as_str(), "BY" | "VALUE" | "REFERENCE" | "CONTENT") {
+                            if t.kind == TokKind::Word
+                                && !matches!(
+                                    t.up.as_str(),
+                                    "BY" | "VALUE" | "REFERENCE" | "CONTENT"
+                                )
+                            {
                                 using.push(t.up.clone());
                             }
                             m += 1;
@@ -313,8 +412,14 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                             && (w(&d[q + 1], "DIVISION") || w(&d[q + 1], "SECTION"))
                             && d[q].kind == TokKind::Word
                         {
-                            if !matches!(d[q].up.as_str(), "DATA" | "LOCAL-STORAGE" | "WORKING-STORAGE") {
-                                out.diagnostics.push(Diagnostic::error(d[q].pos, format!("a ROUTINE has only LOCAL-STORAGE, not {}", d[q].up)));
+                            if !matches!(
+                                d[q].up.as_str(),
+                                "DATA" | "LOCAL-STORAGE" | "WORKING-STORAGE"
+                            ) {
+                                out.diagnostics.push(Diagnostic::error(
+                                    d[q].pos,
+                                    format!("a ROUTINE has only LOCAL-STORAGE, not {}", d[q].up),
+                                ));
                             }
                             q += 2;
                             if period_at(&d, q) {
@@ -330,7 +435,13 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                 }
                 None => (vec![], vec![], inner.to_vec()),
             };
-            rsrc.push(RoutineSrc { name, pos, data, using, body });
+            rsrc.push(RoutineSrc {
+                name,
+                pos,
+                data,
+                using,
+                body,
+            });
             i = end;
             continue;
         }
@@ -377,7 +488,13 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                             drop.insert(k + 1);
                             unions.get_mut(&u).unwrap().variants.push((n.clone(), lit));
                         }
-                        _ => out.diagnostics.push(Diagnostic::error(data[s].pos, format!("each variant of UNION {} needs a name and WHEN <tag value>", u))),
+                        _ => out.diagnostics.push(Diagnostic::error(
+                            data[s].pos,
+                            format!(
+                                "each variant of UNION {} needs a name and WHEN <tag value>",
+                                u
+                            ),
+                        )),
                     }
                 }
             }
@@ -392,10 +509,16 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                 if word_at(&data, k, "IS") {
                     k += 1;
                 }
-                cap = data.get(k).and_then(|t| t.text.parse().ok()).unwrap_or_else(|| {
-                    out.diagnostics.push(Diagnostic::error(data[s].pos, "CAPACITY needs a whole number"));
-                    0
-                });
+                cap = data
+                    .get(k)
+                    .and_then(|t| t.text.parse().ok())
+                    .unwrap_or_else(|| {
+                        out.diagnostics.push(Diagnostic::error(
+                            data[s].pos,
+                            "CAPACITY needs a whole number",
+                        ));
+                        0
+                    });
                 k += 1;
             }
             if word_at(&data, k, "OF") {
@@ -403,19 +526,39 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             }
             let elem = render(&data[k..e]);
             if elem.trim().is_empty() {
-                out.diagnostics.push(Diagnostic::error(data[s].pos, format!("CHANNEL {} needs an element description, like PIC 9(4)", nm)));
+                out.diagnostics.push(Diagnostic::error(
+                    data[s].pos,
+                    format!("CHANNEL {} needs an element description, like PIC 9(4)", nm),
+                ));
             }
             if lvl != 1 && lvl != 77 {
-                out.diagnostics.push(Diagnostic::error(data[s].pos, "a CHANNEL is a level 01 or 77 entry"));
+                out.diagnostics.push(Diagnostic::error(
+                    data[s].pos,
+                    "a CHANNEL is a level 01 or 77 entry",
+                ));
             }
-            channels.insert(nm.clone(), Channel { name: nm.clone(), cap, elem, pos: data[s].pos });
+            channels.insert(
+                nm.clone(),
+                Channel {
+                    name: nm.clone(),
+                    cap,
+                    elem,
+                    pos: data[s].pos,
+                },
+            );
             chan_order.push(nm);
             replace.insert(s, vec![]);
             continue;
         }
         if word_at(&data, s + 2, "WAIT-GROUP") {
             waitgroups.insert(nm.clone());
-            replace.insert(s, gen(&format!("{:02} {} PIC S9(9) COMP-5 VALUE 0.", lvl, nm), data[s].pos));
+            replace.insert(
+                s,
+                gen(
+                    &format!("{:02} {} PIC S9(9) COMP-5 VALUE 0.", lvl, nm),
+                    data[s].pos,
+                ),
+            );
             continue;
         }
         if let Some(k) = (s..e).find(|&k| w(&data[k], "UNION")) {
@@ -426,17 +569,31 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             if word_at(&data, m, "BY") {
                 m += 1;
             }
-            let tag = data.get(m).filter(|t| t.kind == TokKind::Word).map(|t| t.up.clone());
+            let tag = data
+                .get(m)
+                .filter(|t| t.kind == TokKind::Word)
+                .map(|t| t.up.clone());
             match tag {
                 Some(tag) if m < e => {
                     for q in k..=m {
                         drop.insert(q);
                     }
-                    unions.insert(nm.clone(), Union { name: nm.clone(), tag, variants: vec![], pos: data[s].pos });
+                    unions.insert(
+                        nm.clone(),
+                        Union {
+                            name: nm.clone(),
+                            tag,
+                            variants: vec![],
+                            pos: data[s].pos,
+                        },
+                    );
                     union_order.push(nm.clone());
                     union_open = Some((nm, lvl, None));
                 }
-                _ => out.diagnostics.push(Diagnostic::error(data[s].pos, "UNION needs TAGGED BY <data name>")),
+                _ => out.diagnostics.push(Diagnostic::error(
+                    data[s].pos,
+                    "UNION needs TAGGED BY <data name>",
+                )),
             }
         }
     }
@@ -459,20 +616,34 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     // tag 88s for each union
     for u in union_order.iter().map(|n| &unions[n]) {
         if u.variants.is_empty() {
-            out.diagnostics.push(Diagnostic::error(u.pos, format!("UNION {} has no variants", u.name)));
+            out.diagnostics.push(Diagnostic::error(
+                u.pos,
+                format!("UNION {} has no variants", u.name),
+            ));
         }
         let ents2 = entries(&data_out);
-        let tag_entry = ents2.iter().find(|&&(s, _)| entry_name(&data_out, s).as_deref() == Some(u.tag.as_str()));
+        let tag_entry = ents2
+            .iter()
+            .find(|&&(s, _)| entry_name(&data_out, s).as_deref() == Some(u.tag.as_str()));
         match tag_entry {
             Some(&(_, e)) => {
                 let mut ins = vec![];
                 for (v, lit) in &u.variants {
-                    ins.extend(gen(&format!("88 CPP-V-{}-{} VALUE {}.", u.name, v, lit), u.pos));
+                    ins.extend(gen(
+                        &format!("88 CPP-V-{}-{} VALUE {}.", u.name, v, lit),
+                        u.pos,
+                    ));
                     conds.entry(u.tag.clone()).or_default();
                 }
                 data_out.splice(e + 1..e + 1, ins);
             }
-            None => out.diagnostics.push(Diagnostic::error(u.pos, format!("UNION {}: TAGGED BY {} is not a data item here", u.name, u.tag))),
+            None => out.diagnostics.push(Diagnostic::error(
+                u.pos,
+                format!(
+                    "UNION {}: TAGGED BY {} is not a data item here",
+                    u.name, u.tag
+                ),
+            )),
         }
     }
 
@@ -493,7 +664,10 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     let first_pos = toks.first().map(|t| t.pos).unwrap_or_default();
     let main_masked = mask(&main_body, &mut ctx);
     let mut global_decls = std::mem::take(&mut ctx.decls);
-    global_decls.extend(gen("01 CPP-SELF PIC 9(4) COMP-5 VALUE 1. 01 CPP-SELECT PIC 9(4) COMP-5.", first_pos));
+    global_decls.extend(gen(
+        "01 CPP-SELF PIC 9(4) COMP-5 VALUE 1. 01 CPP-SELECT PIC 9(4) COMP-5.",
+        first_pos,
+    ));
 
     let mut routine_out: Vec<Routine> = vec![];
     let mut routine_toks: Vec<Token> = vec![];
@@ -533,7 +707,11 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         let mut paras = HashSet::new();
         for k in 0..body.len() {
             let start = k == 0 || body[k - 1].kind == TokKind::Period;
-            if start && body[k].kind == TokKind::Word && period_at(&body, k + 1) && !is_verb(&body[k]) {
+            if start
+                && body[k].kind == TokKind::Word
+                && period_at(&body, k + 1)
+                && !is_verb(&body[k])
+            {
                 paras.insert(body[k].up.clone());
             }
             if start && body[k].kind == TokKind::Word && word_at(&body, k + 1, "SECTION") {
@@ -542,10 +720,21 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         }
         for u in &r.using {
             if !names.contains(u) {
-                ctx.err(r.pos, format!("ROUTINE {}: parameter {} must be declared in its LOCAL-STORAGE", r.name, u));
+                ctx.err(
+                    r.pos,
+                    format!(
+                        "ROUTINE {}: parameter {} must be declared in its LOCAL-STORAGE",
+                        r.name, u
+                    ),
+                );
             }
         }
-        let rn = Renamer { routine: &r.name, names: &names, indexes: &indexes, paras: &paras };
+        let rn = Renamer {
+            routine: &r.name,
+            names: &names,
+            indexes: &indexes,
+            paras: &paras,
+        };
         let locals = rn.apply(&locals, false);
         let body = rn.apply(&body, true);
         for f in &mut ctx.fstrings[fbefore..] {
@@ -610,7 +799,13 @@ enum Insert {
 
 fn ws_insert_point(d: &[Token]) -> Insert {
     let header = |k: usize, name: &str| w(&d[k], name) && word_at(d, k + 1, "SECTION");
-    let later = ["LOCAL-STORAGE", "LINKAGE", "SCREEN", "REPORT", "COMMUNICATION"];
+    let later = [
+        "LOCAL-STORAGE",
+        "LINKAGE",
+        "SCREEN",
+        "REPORT",
+        "COMMUNICATION",
+    ];
     let has_data = (0..d.len()).any(|k| w(&d[k], "DATA") && word_at(d, k + 1, "DIVISION"));
     if !has_data {
         return Insert::WithDivision;
@@ -636,8 +831,16 @@ impl<'a> Renamer<'a> {
         if s.len() <= 60 {
             s
         } else {
-            let h = n.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32)) % 100000;
-            format!("{}--{}{}", &self.routine[..self.routine.len().min(20)], &n[..n.len().min(30)], h)
+            let h = n
+                .bytes()
+                .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32))
+                % 100000;
+            format!(
+                "{}--{}{}",
+                &self.routine[..self.routine.len().min(20)],
+                &n[..n.len().min(30)],
+                h
+            )
         }
     }
 
@@ -660,7 +863,9 @@ impl<'a> Renamer<'a> {
                 i += 1;
                 continue;
             }
-            if self.indexes.contains(&x.up) || (self.paras.contains(&x.up) && !self.names.contains(&x.up)) {
+            if self.indexes.contains(&x.up)
+                || (self.paras.contains(&x.up) && !self.names.contains(&x.up))
+            {
                 out.push(self.word(x, self.name(&x.up)));
                 i += 1;
                 continue;
@@ -677,10 +882,17 @@ impl<'a> Renamer<'a> {
                 continue;
             }
             // qualifiers
-            while i + 1 < t.len() && (w(&t[i], "OF") || w(&t[i], "IN")) && t[i + 1].kind == TokKind::Word {
+            while i + 1 < t.len()
+                && (w(&t[i], "OF") || w(&t[i], "IN"))
+                && t[i + 1].kind == TokKind::Word
+            {
                 out.push(t[i].clone());
                 let q = &t[i + 1];
-                out.push(if self.names.contains(&q.up) { self.word(q, self.name(&q.up)) } else { q.clone() });
+                out.push(if self.names.contains(&q.up) {
+                    self.word(q, self.name(&q.up))
+                } else {
+                    q.clone()
+                });
                 i += 2;
             }
             let pos = x.pos;
@@ -724,11 +936,15 @@ fn fstring_parts(s: &str, pos: Pos) -> Result<Vec<FPart>, String> {
             lit.push('}');
             i += 2;
         } else if c == '{' {
-            let j = (i + 1..cs.len()).find(|&k| cs[k] == '}').ok_or("unclosed { in f-string")?;
+            let j = (i + 1..cs.len())
+                .find(|&k| cs[k] == '}')
+                .ok_or("unclosed { in f-string")?;
             let inner: String = cs[i + 1..j].iter().collect();
             let (text, fmt) = match inner.split_once(':') {
                 // a colon inside parentheses is reference modification, not a format
-                Some((a, b)) if a.matches('(').count() == a.matches(')').count() => (a.trim().to_string(), Some(b.trim().to_string())),
+                Some((a, b)) if a.matches('(').count() == a.matches(')').count() => {
+                    (a.trim().to_string(), Some(b.trim().to_string()))
+                }
                 _ => (inner.trim().to_string(), None),
             };
             if text.is_empty() {
@@ -755,8 +971,18 @@ fn fstring_parts(s: &str, pos: Pos) -> Result<Vec<FPart>, String> {
 
 enum Open {
     Other,
-    Select { out_pos: usize, cases: usize, pos: Pos },
-    Match { name: String, union: Option<String>, covered: Vec<String>, other: bool, pos: Pos },
+    Select {
+        out_pos: usize,
+        cases: usize,
+        pos: Pos,
+    },
+    Match {
+        name: String,
+        union: Option<String>,
+        covered: Vec<String>,
+        other: bool,
+        pos: Pos,
+    },
 }
 
 fn mark(kind: &str, pos: Pos) -> Vec<Token> {
@@ -769,7 +995,12 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
     let mut t2: Vec<Token> = vec![];
     let mut i = 0;
     while i < t.len() {
-        if t[i].is_word("F") && i + 1 < t.len() && t[i + 1].kind == TokKind::Literal && !t[i + 1].ws && t[i + 1].up.is_empty() {
+        if t[i].is_word("F")
+            && i + 1 < t.len()
+            && t[i + 1].kind == TokKind::Literal
+            && !t[i + 1].ws
+            && t[i + 1].up.is_empty()
+        {
             let pos = t[i].pos;
             match fstring_parts(&t[i + 1].value, pos) {
                 Ok(parts) => {
@@ -797,8 +1028,12 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
         if x.kind == TokKind::Period {
             for o in &stack {
                 match o {
-                    Open::Select { pos, .. } => ctx.err(*pos, "SELECT needs END-SELECT before the period"),
-                    Open::Match { pos, .. } => ctx.err(*pos, "MATCH needs END-MATCH before the period"),
+                    Open::Select { pos, .. } => {
+                        ctx.err(*pos, "SELECT needs END-SELECT before the period")
+                    }
+                    Open::Match { pos, .. } => {
+                        ctx.err(*pos, "MATCH needs END-MATCH before the period")
+                    }
                     Open::Other => {}
                 }
             }
@@ -825,7 +1060,11 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
             }
             "SELECT" => {
                 ctx.blocking = true;
-                stack.push(Open::Select { out_pos: out.len(), cases: 0, pos });
+                stack.push(Open::Select {
+                    out_pos: out.len(),
+                    cases: 0,
+                    pos,
+                });
                 out.extend(gen("EVALUATE CPP-SELECT", pos));
                 i += 1;
             }
@@ -842,14 +1081,26 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 i += 1;
             }
             "MATCH" => {
-                let name = t.get(i + 1).filter(|y| y.kind == TokKind::Word).map(|y| y.up.clone());
+                let name = t
+                    .get(i + 1)
+                    .filter(|y| y.kind == TokKind::Word)
+                    .map(|y| y.up.clone());
                 match name {
                     Some(n) => {
                         let union = ctx.unions.get(&n).map(|u| u.name.clone());
                         if union.is_none() && !ctx.conds.contains_key(&n) {
-                            ctx.err(pos, format!("MATCH {}: not a UNION and has no level-88 conditions", n));
+                            ctx.err(
+                                pos,
+                                format!("MATCH {}: not a UNION and has no level-88 conditions", n),
+                            );
                         }
-                        stack.push(Open::Match { name: n, union, covered: vec![], other: false, pos });
+                        stack.push(Open::Match {
+                            name: n,
+                            union,
+                            covered: vec![],
+                            other: false,
+                            pos,
+                        });
                         out.extend(gen("EVALUATE TRUE", pos));
                         i = ident_end(t, i + 1);
                     }
@@ -861,12 +1112,19 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
             }
             "END-MATCH" => {
                 match stack.pop() {
-                    Some(Open::Match { name, union, covered, other, pos: p }) => {
+                    Some(Open::Match {
+                        name,
+                        union,
+                        covered,
+                        other,
+                        pos: p,
+                    }) => {
                         let all: Vec<String> = match &union {
                             Some(u) => ctx.unions[u].variants.iter().map(|v| v.0.clone()).collect(),
                             None => ctx.conds.get(&name).cloned().unwrap_or_default(),
                         };
-                        let missing: Vec<&String> = all.iter().filter(|v| !covered.contains(v)).collect();
+                        let missing: Vec<&String> =
+                            all.iter().filter(|v| !covered.contains(v)).collect();
                         if !other && !missing.is_empty() {
                             ctx.err(
                                 p,
@@ -897,7 +1155,9 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 i += 1;
             }
             "WHEN" if matches!(stack.last(), Some(Open::Select { .. })) => {
-                let Some(Open::Select { out_pos, cases, .. }) = stack.last_mut() else { unreachable!() };
+                let Some(Open::Select { out_pos, cases, .. }) = stack.last_mut() else {
+                    unreachable!()
+                };
                 if word_at(t, i + 1, "OTHER") {
                     out.extend(t[i..i + 2].iter().cloned());
                     i += 2;
@@ -939,13 +1199,25 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                     }
                     i = e;
                 } else {
-                    ctx.err(pos, "a SELECT case is WHEN RECEIVE, WHEN SEND or WHEN OTHER");
+                    ctx.err(
+                        pos,
+                        "a SELECT case is WHEN RECEIVE, WHEN SEND or WHEN OTHER",
+                    );
                     out.push(x.clone());
                     i += 1;
                 }
             }
             "WHEN" if matches!(stack.last(), Some(Open::Match { .. })) => {
-                let Some(Open::Match { name, union, covered, other, .. }) = stack.last_mut() else { unreachable!() };
+                let Some(Open::Match {
+                    name,
+                    union,
+                    covered,
+                    other,
+                    ..
+                }) = stack.last_mut()
+                else {
+                    unreachable!()
+                };
                 let v = t.get(i + 1).map(|y| y.up.clone()).unwrap_or_default();
                 if v == "OTHER" {
                     *other = true;
@@ -953,7 +1225,11 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 } else {
                     let ok = match union {
                         Some(u) => ctx.unions[u.as_str()].variants.iter().any(|x| x.0 == v),
-                        None => ctx.conds.get(name.as_str()).map(|c| c.contains(&v)).unwrap_or(false),
+                        None => ctx
+                            .conds
+                            .get(name.as_str())
+                            .map(|c| c.contains(&v))
+                            .unwrap_or(false),
                     };
                     if !ok {
                         ctx.err(pos, format!("WHEN {}: not a case of {}", v, name));
@@ -1013,7 +1289,11 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 out.extend(gen("END-CALL", pos));
                 i += 1;
             }
-            "CLOSE" if t.get(i + 1).map(|y| ctx.channels.contains_key(&y.up)).unwrap_or(false) => {
+            "CLOSE"
+                if t.get(i + 1)
+                    .map(|y| ctx.channels.contains_key(&y.up))
+                    .unwrap_or(false) =>
+            {
                 out.extend(mark(&format!("CLOSE:{}", t[i + 1].up), pos));
                 i += 2;
             }
@@ -1034,7 +1314,11 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                     out.extend(mark("WAIT", pos));
                     out.extend(gen("END-PERFORM", pos));
                     i = e;
-                } else if t.get(i + 1).map(|y| ctx.waitgroups.contains(&y.up)).unwrap_or(false) {
+                } else if t
+                    .get(i + 1)
+                    .map(|y| ctx.waitgroups.contains(&y.up))
+                    .unwrap_or(false)
+                {
                     out.extend(gen(&format!("PERFORM UNTIL {} = 0", t[i + 1].up), pos));
                     out.extend(mark("WAIT", pos));
                     out.extend(gen("END-PERFORM", pos));
@@ -1044,13 +1328,24 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                     i += 1;
                 }
             }
-            "SET" if t.get(i + 1).map(|y| ctx.unions.contains_key(&y.up)).unwrap_or(false) && word_at(t, i + 2, "TO") => {
+            "SET"
+                if t.get(i + 1)
+                    .map(|y| ctx.unions.contains_key(&y.up))
+                    .unwrap_or(false)
+                    && word_at(t, i + 2, "TO") =>
+            {
                 let u = t[i + 1].up.clone();
                 let v = t.get(i + 3).map(|y| y.up.clone()).unwrap_or_default();
                 if !ctx.unions[&u].variants.iter().any(|x| x.0 == v) {
-                    ctx.err(pos, format!("SET {} TO {}: {} is not a variant of {}", u, v, v, u));
+                    ctx.err(
+                        pos,
+                        format!("SET {} TO {}: {} is not a variant of {}", u, v, v, u),
+                    );
                 }
-                out.extend(gen(&format!("SET CPP-V-{}-{} TO TRUE INITIALIZE {}", u, v, v), pos));
+                out.extend(gen(
+                    &format!("SET CPP-V-{}-{} TO TRUE INITIALIZE {}", u, v, v),
+                    pos,
+                ));
                 i += 4;
             }
             _ => {
@@ -1073,7 +1368,12 @@ fn send_parts(t: &[Token], i: usize) -> (Vec<Token>, String, usize) {
             TokKind::Period => break,
             _ => {}
         }
-        if d == 0 && w(&t[j], "TO") && t.get(j + 1).map(|y| y.kind == TokKind::Word).unwrap_or(false) {
+        if d == 0
+            && w(&t[j], "TO")
+            && t.get(j + 1)
+                .map(|y| y.kind == TokKind::Word)
+                .unwrap_or(false)
+        {
             return (t[i + 1..j].to_vec(), t[j + 1].up.clone(), j + 2);
         }
         j += 1;
@@ -1094,4 +1394,3 @@ fn stage_move(val: &[Token], stage: &str, pos: Pos) -> Vec<Token> {
     }
     v
 }
-

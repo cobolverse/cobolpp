@@ -1,0 +1,46 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ROUTINES.
+      *> Fifty goroutines of one routine, each with its own locals,
+      *> paragraphs that block, GO TO inside a routine, and YIELD.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 RESULTS  CHANNEL PIC S9(5)V99.
+       01 R        PIC S9(5)V99.
+       01 TOTAL    PIC S9(7)V99 VALUE 0.
+       01 G        PIC 9(3).
+       PROCEDURE DIVISION.
+           PERFORM VARYING G FROM 1 BY 1 UNTIL G > 50
+               GO ROUTINE CALC USING G
+           END-PERFORM
+           PERFORM 50 TIMES
+               RECEIVE RESULTS INTO R
+               ADD R TO TOTAL
+           END-PERFORM
+           DISPLAY F"total {TOTAL}"
+           MOVE -12.5 TO R
+           DISPLAY F"negative {R}, padded [{R:+(5)9.99}]"
+           STOP RUN.
+
+       ROUTINE CALC.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 N      PIC 9(3).
+       01 STEPS  PIC 9(3) VALUE 0.
+       01 ACC    PIC S9(5)V99 VALUE 0.
+       PROCEDURE DIVISION USING N.
+       C-LOOP.
+           ADD 1 TO STEPS
+           YIELD
+           IF STEPS < N
+               GO TO C-LOOP
+           END-IF
+           PERFORM C-ADD
+           SEND ACC TO RESULTS.
+       C-DONE.
+           GOBACK.
+       C-ADD.
+           COMPUTE ACC = STEPS / 4
+           PERFORM C-WAIT-A-BIT.
+       C-WAIT-A-BIT.
+           YIELD.
+       END ROUTINE CALC.

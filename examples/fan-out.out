@@ -1,0 +1,5 @@
+worker 1 handled 5 jobs
+worker 2 handled 5 jobs
+worker 3 handled 5 jobs
+worker 4 handled 5 jobs
+20 results, sum of squares 2870

@@ -1,0 +1,174 @@
+# COBOL++
+
+Go's goroutines, channels and `select`, tagged unions with an exhaustive `MATCH`, and f-strings,
+for COBOL. `cobolpp` translates COBOL++ to plain COBOL that GnuCOBOL compiles: no runtime library,
+no C, no threads. It is built on [cobfront](https://github.com/iladin/cobfront), which reads the
+source (COPY ... REPLACING included), parses the result and prints the output.
+
+```cobol
+       01 JOBS     CHANNEL CAPACITY 3 PIC 9(4).
+       ...
+           GO ROUTINE PRODUCER USING 10
+           GO ROUTINE CONSUMER
+           RECEIVE DONE-CH INTO TOTAL
+           DISPLAY F"consumer is done, total {TOTAL}"
+       ...
+       ROUTINE CONSUMER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 JOB      PIC 9(4).
+       01 FINISHED PIC X VALUE "N".
+          88 NO-MORE-JOBS VALUE "Y".
+       PROCEDURE DIVISION.
+           PERFORM UNTIL NO-MORE-JOBS
+               RECEIVE JOBS INTO JOB
+                   ON CLOSED SET NO-MORE-JOBS TO TRUE
+                   NOT ON CLOSED DISPLAY F"    consume {JOB}"
+               END-RECEIVE
+           END-PERFORM
+           SEND SUM-UP TO DONE-CH.
+       END ROUTINE CONSUMER.
+```
+
+The whole program is [examples/producer-consumer.cobpp](examples/producer-consumer.cobpp); next to
+each example, its `.out` is what it prints.
+
+## Using it
+
+```
+cargo install --git https://github.com/iladin/cobolpp
+cobolpp prog.cobpp -o prog.cob        # translate; then cobc -x prog.cob
+cobolpp run prog.cobpp                # translate, compile and run
+cobolpp check prog.cobpp              # errors only
+```
+
+`-I DIR` adds a copybook directory. `--max-routines N` (default 64, main included) and
+`--stack-depth N` (default 32) size the scheduler's tables.
+
+## Concurrency
+
+| COBOL++ | Go |
+|---|---|
+| `01 C CHANNEL PIC 9(4).` | `c := make(chan int)` (unbuffered) |
+| `01 C CHANNEL CAPACITY 8 PIC X(20).` | `c := make(chan string, 8)` |
+| `ROUTINE W. ... END ROUTINE W.` with its own `LOCAL-STORAGE` and `PROCEDURE DIVISION USING` | `func w(id int) { ... }` |
+| `GO ROUTINE W USING 3` | `go w(3)` |
+| `SEND X + 1 TO C` | `c <- x + 1` |
+| `RECEIVE C INTO X ON CLOSED ... NOT ON CLOSED ... END-RECEIVE` | `x, ok := <-c` |
+| `CLOSE C` | `close(c)` |
+| `SELECT WHEN RECEIVE A INTO X ... WHEN SEND Y TO B ... WHEN OTHER ... END-SELECT` | `select { case x = <-a: ... case b <- y: ... default: ... }` |
+| `01 WG WAIT-GROUP.`, `ADD 1 TO WG`, `SUBTRACT 1 FROM WG`, `WAIT WG` | `sync.WaitGroup` |
+| `WAIT UNTIL condition` | (a loop on `runtime.Gosched()`) |
+| `YIELD` | `runtime.Gosched()` |
+
+It behaves like Go where it can:
+
+- **Each goroutine has its own locals.** A routine's LOCAL-STORAGE (VALUE clauses included) is
+  fresh for every `GO ROUTINE`; `WORKING-STORAGE` is shared, as package variables are in Go.
+- **Unbuffered channels hand off.** A send on a channel with no CAPACITY completes when a receiver
+  is waiting for it.
+- **When main ends, the program ends**, whatever the other goroutines are doing.
+- **Deadlock is reported, not hung on.** When every goroutine is waiting and nothing can change,
+  the program prints `fatal error: all goroutines are asleep - deadlock!` and stops with return
+  code 2 ([examples/deadlock.cobpp](examples/deadlock.cobpp)).
+- **Panics are Go's.** `panic: send on closed channel`, `panic: close of closed channel`, return code 2.
+- Receiving from a closed channel gives the buffered values first, then the zero value
+  (`INITIALIZE`) and the ON CLOSED phrase.
+
+The examples: [producer-consumer](examples/producer-consumer.cobpp),
+[fan-out](examples/fan-out.cobpp) (four workers, a wait group and a closer routine),
+[ping-pong](examples/ping-pong.cobpp) (unbuffered), [select](examples/select.cobpp) (several
+channels, and `WHEN OTHER` as a non-blocking poll), [deadlock](examples/deadlock.cobpp).
+
+### How it compiles
+
+GnuCOBOL's runtime is not thread-safe, so there are no threads. Each program gets a small
+cooperative scheduler, written in COBOL, and every task (main and each goroutine) becomes a state
+machine inside the one PROCEDURE DIVISION:
+
+- Code that can block (a channel operation, `YIELD`, `WAIT`, or a PERFORM of a paragraph that can)
+  is flattened into numbered paragraphs joined by `GO TO`. IF, EVALUATE, inline PERFORM (TIMES,
+  UNTIL, VARYING ... AFTER, WITH TEST AFTER, FOREVER), out-of-line PERFORM ... THRU, GO TO [DEPENDING
+  ON], EXIT PERFORM [CYCLE], EXIT PARAGRAPH, EXIT SECTION and NEXT SENTENCE all keep their meaning.
+  A task's resume point is in `CPP-T-PC`, and a per-task return stack stands in for PERFORM's.
+- Code that can't block is not touched. Those paragraphs are printed again as they were, and the
+  state machine PERFORMs them.
+- A routine's LOCAL-STORAGE becomes a table with a row per task slot, and every reference to a local
+  is rewritten to `ROUTINE--NAME (CPP-SELF)`.
+- A blocked task notes the scheduler's epoch, which every real change (a send, a receive, a close,
+  a spawn, an exit, a yield) moves on. The scheduler retries a blocked task only once the epoch has
+  moved; when every live task is blocked on the current epoch, that is a deadlock.
+
+`cobolpp prog.cobpp` shows the result; it is meant to be read.
+
+## Tagged unions and MATCH
+
+```cobol
+       01 SHAPE.
+          05 SHAPE-KIND PIC X.
+          05 SHAPE-DATA UNION TAGGED BY SHAPE-KIND.
+             10 CIRCLE WHEN "C".
+                15 RADIUS PIC 9(3).
+             10 RECT WHEN "R".
+                15 RECT-W PIC 9(3).
+                15 RECT-H PIC 9(3).
+       ...
+           SET SHAPE-DATA TO RECT
+           ...
+           MATCH SHAPE-DATA
+               WHEN CIRCLE  COMPUTE AREA-OUT = 3.14159 * RADIUS * RADIUS
+               WHEN RECT    COMPUTE AREA-OUT = RECT-W * RECT-H
+           END-MATCH
+```
+
+The variants share storage (the largest comes first, the others REDEFINE it) and the tag field gets
+a level-88 per variant. `SET union TO variant` sets the tag and INITIALIZEs the variant. `MATCH` is
+an EVALUATE that must cover every variant, or say `WHEN OTHER`: leave one out and translation stops
+with `MATCH SHAPE-DATA is not exhaustive: no WHEN for TRIANGLE`. It works the same on any item with
+level-88 conditions, and a value no WHEN covers at run time stops the program with
+`panic: MATCH TRAFFIC: no case for BLUE`. See [examples/shapes.cobpp](examples/shapes.cobpp).
+
+## f-strings
+
+`F"..."` can stand wherever an alphanumeric literal can in the PROCEDURE DIVISION:
+
+```cobol
+           DISPLAY F"worker {ID} handled {HANDLED} jobs"
+           MOVE F"{RECT-W}x{RECT-H}, {AREA:$$$,$$9.99}" TO LINE-OUT
+```
+
+A numeric hole is shown without leading zeros (`-12.50`, not `0001250`), an alphanumeric one without
+trailing spaces, and `{X:picture}` formats with an edit picture of your own. `{{` and `}}` are
+braces. Holes hold data names (qualified, subscripted or reference-modified), not expressions.
+The result is `FUNCTION CONCATENATE` of the pieces.
+
+## What else
+
+[FEATURES.md](FEATURES.md) ranks the language features that would suit COBOL next, with a sentence
+each on why.
+
+## Limits
+
+- Scheduling is cooperative, like Go before 1.14 with one processor: a goroutine that loops
+  without a channel operation, `YIELD` or `WAIT` keeps the others waiting. There are no data races
+  to guard against for the same reason: a goroutine is only ever paused at one of those statements.
+- `SELECT` takes the first ready case in source order, not a random one, so runs repeat exactly.
+- A channel operation can't sit inside an AT END, ON SIZE ERROR or SEARCH phrase yet; cobolpp says so.
+- Index names (`INDEXED BY`) in a routine's LOCAL-STORAGE are shared by its goroutines; use a
+  numeric subscript for anything that must stay per goroutine.
+- One program per file; no nested programs, and no DECLARATIVES in a program with goroutines.
+  Channels and unions are declared in WORKING-STORAGE.
+- Names starting `CPP-` belong to the translator.
+- Tested with GnuCOBOL 3.1.2 and 3.2.
+
+## Tests
+
+`cargo test` translates every example and every program in `tests/programs`, compiles it with
+`cobc` when it is on PATH, runs it and compares its output and return code with the `.out` next to
+it; checks that every program in `tests/errors` is refused with the message in its `.err`; and checks
+that cobfront parses every translation without a diagnostic. `COBOLPP_BLESS=1 cargo test` rewrites
+the `.out` files.
+
+## License
+
+MIT

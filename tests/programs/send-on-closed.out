@@ -1,0 +1,5 @@
+buffered value still arrives after CLOSE: 1
+then the channel reports closed
+--- stderr
+panic: send on closed channel
+--- exit 2

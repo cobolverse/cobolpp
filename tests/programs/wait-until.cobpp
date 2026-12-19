@@ -1,0 +1,35 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. WAITUNTIL.
+      *> WAIT UNTIL on shared storage, f-strings in MOVE with a picture,
+      *> qualified and subscripted holes.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 READY-COUNT PIC 9(2) VALUE 0.
+       01 PRICES.
+          05 PRICE PIC 9(5)V99 OCCURS 3.
+       01 ORDER-REC.
+          05 QTY   PIC 9(3) VALUE 7.
+       01 LINE-OUT PIC X(60).
+       01 I PIC 9.
+       PROCEDURE DIVISION.
+           MOVE 1234.5 TO PRICE (2)
+           MOVE F"[{PRICE (2):$$$,$$9.99}] x {QTY OF ORDER-REC}"
+             TO LINE-OUT
+           DISPLAY LINE-OUT
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 3
+               GO ROUTINE STARTER USING I
+           END-PERFORM
+           WAIT UNTIL READY-COUNT = 3
+           DISPLAY F"all {READY-COUNT} ready"
+           STOP RUN.
+       ROUTINE STARTER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 N PIC 9.
+       PROCEDURE DIVISION USING N.
+           PERFORM N TIMES
+               YIELD
+           END-PERFORM
+           DISPLAY F"starter {N} ready"
+           ADD 1 TO READY-COUNT.
+       END ROUTINE STARTER.

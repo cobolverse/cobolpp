@@ -1,0 +1,82 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CTLFLOW.
+      *> Every control-flow shape the state machine flattens, each with a
+      *> channel operation inside so it must be flattened.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 CH      CHANNEL CAPACITY 100 PIC 9(4).
+       01 V       PIC 9(4).
+       01 I       PIC 9(4).
+       01 J       PIC 9(4).
+       01 K       PIC 9.
+       01 COUNTER PIC 9(4) VALUE 0.
+       01 DONE    CHANNEL PIC 9.
+       PROCEDURE DIVISION.
+       P-START.
+           PERFORM 3 TIMES
+               ADD 1 TO COUNTER
+               SEND COUNTER TO CH
+           END-PERFORM
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 2
+                   AFTER J FROM 1 BY 1 UNTIL J > 2
+               COMPUTE V = I * 10 + J
+               SEND V TO CH
+           END-PERFORM
+           PERFORM WITH TEST AFTER UNTIL COUNTER > 5
+               ADD 1 TO COUNTER
+               IF COUNTER = 5
+                   EXIT PERFORM CYCLE
+               END-IF
+               SEND COUNTER TO CH
+           END-PERFORM
+           PERFORM FOREVER
+               ADD 1 TO COUNTER
+               SEND COUNTER TO CH
+               IF COUNTER >= 8 EXIT PERFORM END-IF
+           END-PERFORM
+           MOVE 2 TO K
+           EVALUATE K
+               WHEN 1 SEND 111 TO CH
+               WHEN 2 SEND 222 TO CH
+               WHEN OTHER SEND 999 TO CH
+           END-EVALUATE
+           PERFORM P-SENDER THRU P-SENDER-EXIT 2 TIMES
+           GO TO P-JUMP.
+       P-SKIPPED.
+           SEND 9999 TO CH.
+       P-JUMP.
+           PERFORM P-NATIVE
+           IF COUNTER > 0
+               SEND 7777 TO CH
+               NEXT SENTENCE
+           END-IF
+           SEND 8888 TO CH.
+           CLOSE CH
+           GO ROUTINE DRAIN
+           RECEIVE DONE
+           STOP RUN.
+       P-SENDER.
+           SEND 300 TO CH
+           IF COUNTER > 0
+               EXIT PARAGRAPH
+           END-IF
+           SEND 301 TO CH.
+       P-SENDER-EXIT.
+           SEND 302 TO CH.
+       P-NATIVE.
+           DISPLAY "native paragraph, no channels".
+
+       ROUTINE DRAIN.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 X PIC 9(4).
+       01 OPEN-FLAG PIC 9 VALUE 1.
+       PROCEDURE DIVISION.
+           PERFORM UNTIL OPEN-FLAG = 0
+               RECEIVE CH INTO X
+                   ON CLOSED MOVE 0 TO OPEN-FLAG
+                   NOT ON CLOSED DISPLAY X
+               END-RECEIVE
+           END-PERFORM
+           SEND 1 TO DONE.
+       END ROUTINE DRAIN.

@@ -1,0 +1,5 @@
+spawned one
+spawned one
+--- stderr
+panic: more than 3 goroutines at once, main included (cobolpp --max-routines)
+--- exit 2
