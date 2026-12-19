@@ -159,7 +159,7 @@ each on why.
 - One program per file; no nested programs, and no DECLARATIVES in a program with goroutines.
   Channels and unions are declared in WORKING-STORAGE.
 - Names starting `CPP-` belong to the translator.
-- Tested with GnuCOBOL 3.1.2 and 3.2.
+- Tested with GnuCOBOL 3.1.2 (locally and in CI on Ubuntu 22.04 and 24.04); not yet on 3.2.
 
 ## Tests
 
