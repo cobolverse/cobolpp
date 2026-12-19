@@ -1,0 +1,3 @@
+       TEMPLATE NEEDY.
+       01 :NAME:-TBL PIC X OCCURS :SIZE:.
+       END TEMPLATE.

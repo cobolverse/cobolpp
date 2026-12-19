@@ -32,6 +32,13 @@ fn options(p: &Path) -> cobolpp::Options {
     o
 }
 
+const DIRS: &[&str] = &[
+    "examples",
+    "examples/generics",
+    "examples/interfaces",
+    "tests/programs",
+];
+
 fn have_cobc() -> bool {
     Command::new("cobc")
         .arg("--version")
@@ -42,22 +49,31 @@ fn have_cobc() -> bool {
 
 /// stdout, then stderr and the exit code when there are any.
 pub fn run(p: &Path) -> String {
-    let cob = cobolpp::translate_file(p, &options(p))
-        .unwrap_or_else(|e| panic!("{}: {:?}", p.display(), e));
     let dir = std::env::temp_dir().join(format!(
         "cobolpp-test-{}-{}",
         std::process::id(),
         p.file_stem().unwrap().to_string_lossy()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let src = dir.join("prog.cob");
+    // NAME.with lists more .cobpp files (CALLed subprograms) to link in
+    let mut sources = vec![p.to_path_buf()];
+    if let Ok(w) = std::fs::read_to_string(p.with_extension("with")) {
+        sources.extend(w.split_whitespace().map(|f| p.parent().unwrap().join(f)));
+    }
+    let mut cobs = vec![];
+    for f in &sources {
+        let cob = cobolpp::translate_file(f, &options(f))
+            .unwrap_or_else(|e| panic!("{}: {:?}", f.display(), e));
+        let src = dir.join(format!("{}.cob", f.file_stem().unwrap().to_string_lossy()));
+        std::fs::write(&src, &cob).unwrap();
+        cobs.push(src);
+    }
     let exe = dir.join("prog");
-    std::fs::write(&src, &cob).unwrap();
     let c = Command::new("cobc")
         .arg("-x")
         .arg("-o")
         .arg(&exe)
-        .arg(&src)
+        .args(&cobs)
         .output()
         .unwrap();
     assert!(
@@ -84,7 +100,7 @@ pub fn run(p: &Path) -> String {
 fn programs_run() {
     let cobc = have_cobc();
     let mut n = 0;
-    for dir in ["examples", "tests/programs"] {
+    for dir in DIRS {
         for p in files(dir) {
             let out = p.with_extension("out");
             if !out.exists() {
@@ -105,7 +121,7 @@ fn programs_run() {
             assert_eq!(got, want, "{}", p.display());
         }
     }
-    assert!(n >= 8, "only {} programs have .out files", n);
+    assert!(n >= 12, "only {} programs have .out files", n);
 }
 
 #[test]
@@ -132,7 +148,7 @@ fn errors_are_reported() {
 /// Translation is deterministic, and the output parses with cobfront without diagnostics.
 #[test]
 fn output_is_plain_cobol() {
-    for dir in ["examples", "tests/programs"] {
+    for dir in DIRS {
         for p in files(dir) {
             let a = cobolpp::translate_file(&p, &options(&p)).unwrap();
             let b = cobolpp::translate_file(&p, &options(&p)).unwrap();

@@ -82,6 +82,19 @@ pub struct Desugared {
     pub diagnostics: Vec<Diagnostic>,
     /// Routines, channels or a blocking statement: the program needs the scheduler.
     pub concurrent: bool,
+    pub interfaces: Vec<Interface>,
+    /// `PROGRAM-ID. X IMPLEMENTS I`: (interface, where).
+    pub implements: Vec<(String, Pos)>,
+    /// `CALL p AS I`: (position of the CALL, interface).
+    pub iface_calls: Vec<(Pos, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Interface {
+    pub name: String,
+    /// Its 01 records, in order: the parameters.
+    pub records: Vec<String>,
+    pub pos: Pos,
 }
 
 pub const MARK_PREFIX: &str = "CPP:";
@@ -277,6 +290,8 @@ fn entries(t: &[Token]) -> Vec<(usize, usize)> {
 }
 
 struct RoutineSrc {
+    module: bool,
+    exports: Vec<String>,
     name: String,
     pos: Pos,
     data: Vec<Token>,
@@ -290,6 +305,8 @@ struct Ctx<'a> {
     unions: &'a HashMap<String, Union>,
     conds: &'a HashMap<String, Vec<String>>,
     waitgroups: &'a HashSet<String>,
+    interfaces: &'a HashSet<String>,
+    iface_calls: Vec<(Pos, String)>,
     sites: usize,
     fcount: usize,
     diags: Vec<Diagnostic>,
@@ -314,6 +331,7 @@ impl<'a> Ctx<'a> {
 
 pub fn run(toks: Vec<Token>) -> Desugared {
     let mut out = Desugared::default();
+    let (toks, tpl_procs) = templates(toks, &mut out.diagnostics);
     for t in &toks {
         if t.kind == TokKind::Word && t.up.starts_with("CPP-") {
             out.diagnostics.push(Diagnostic::error(
@@ -344,33 +362,52 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     let mut i = hdr_end + 1;
     while i < prog_end {
         let sentence_start = toks[i - 1].kind == TokKind::Period;
-        if sentence_start
-            && w(&toks[i], "ROUTINE")
-            && i + 2 < prog_end
-            && toks[i + 1].kind == TokKind::Word
-            && period_at(&toks, i + 2)
-        {
+        let kw = if w(&toks[i], "ROUTINE") {
+            "ROUTINE"
+        } else if w(&toks[i], "MODULE") {
+            "MODULE"
+        } else {
+            ""
+        };
+        let hdr = if kw.is_empty() || i + 2 >= prog_end || toks[i + 1].kind != TokKind::Word {
+            None
+        } else if period_at(&toks, i + 2) {
+            Some((i + 2, vec![]))
+        } else if kw == "MODULE" && word_at(&toks, i + 2, "EXPORTS") {
+            let e = (i + 3..prog_end)
+                .find(|&k| toks[k].kind == TokKind::Period)
+                .unwrap_or(prog_end - 1);
+            let ex = toks[i + 3..e]
+                .iter()
+                .filter(|t| t.kind == TokKind::Word)
+                .map(|t| t.up.clone())
+                .collect();
+            Some((e, ex))
+        } else {
+            None
+        };
+        if let (true, Some((hp, exports))) = (sentence_start, hdr) {
             let name = toks[i + 1].up.clone();
             let pos = toks[i].pos;
-            let mut j = i + 3;
-            while j + 1 < prog_end && !(w(&toks[j], "END") && w(&toks[j + 1], "ROUTINE")) {
+            let mut j = hp + 1;
+            while j + 1 < prog_end && !(w(&toks[j], "END") && w(&toks[j + 1], kw)) {
                 j += 1;
             }
             if j + 1 >= prog_end {
                 out.diagnostics.push(Diagnostic::error(
                     pos,
-                    format!("ROUTINE {} has no END ROUTINE", name),
+                    format!("{} {} has no END {}", kw, name, kw),
                 ));
                 break;
             }
-            let inner = &toks[i + 3..j];
+            let inner = &toks[hp + 1..j];
             let mut end = j + 2;
             if end < prog_end && toks[end].kind == TokKind::Word && toks[end].up == name {
                 end += 1;
             } else if end < prog_end && toks[end].kind == TokKind::Word {
                 out.diagnostics.push(Diagnostic::error(
                     toks[end].pos,
-                    format!("END ROUTINE {} closes ROUTINE {}", toks[end].up, name),
+                    format!("END {} {} closes {} {}", kw, toks[end].up, kw, name),
                 ));
                 end += 1;
             }
@@ -418,7 +455,16 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                             ) {
                                 out.diagnostics.push(Diagnostic::error(
                                     d[q].pos,
-                                    format!("a ROUTINE has only LOCAL-STORAGE, not {}", d[q].up),
+                                    format!(
+                                        "a {} has only {}, not {}",
+                                        kw,
+                                        if kw == "MODULE" {
+                                            "WORKING-STORAGE"
+                                        } else {
+                                            "LOCAL-STORAGE"
+                                        },
+                                        d[q].up
+                                    ),
                                 ));
                             }
                             q += 2;
@@ -436,6 +482,8 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                 None => (vec![], vec![], inner.to_vec()),
             };
             rsrc.push(RoutineSrc {
+                module: kw == "MODULE",
+                exports,
                 name,
                 pos,
                 data,
@@ -449,6 +497,51 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         i += 1;
     }
     let tail: Vec<Token> = toks[prog_end..].to_vec();
+
+    // ---- modules: X IN MODULE becomes MODULE--X everywhere
+    let (msrc, rsrc): (Vec<RoutineSrc>, Vec<RoutineSrc>) = rsrc.into_iter().partition(|r| r.module);
+    let mods: HashMap<String, ModInfo> =
+        msrc.iter().map(|m| (m.name.clone(), mod_info(m))).collect();
+    let mut qd = vec![];
+    let main_body = qualify(&main_body, &mods, None, &mut qd);
+    let rsrc: Vec<RoutineSrc> = rsrc
+        .into_iter()
+        .map(|mut r| {
+            r.body = qualify(&r.body, &mods, None, &mut qd);
+            r.data = qualify(&r.data, &mods, None, &mut qd);
+            r
+        })
+        .collect();
+    let msrc: Vec<RoutineSrc> = msrc
+        .into_iter()
+        .map(|mut m| {
+            let inside = Some(m.name.as_str());
+            m.body = qualify(&m.body, &mods, inside, &mut qd);
+            m.data = qualify(&m.data, &mods, inside, &mut qd);
+            m
+        })
+        .collect();
+    for m in &msrc {
+        if !m.using.is_empty() {
+            qd.push(Diagnostic::error(
+                m.pos,
+                format!(
+                    "MODULE {}: a module's PROCEDURE DIVISION takes no USING",
+                    m.name
+                ),
+            ));
+        }
+        let mi = &mods[&m.name];
+        for e in &m.exports {
+            if !mi.names.contains(e) && !mi.paras.contains(e) {
+                qd.push(Diagnostic::error(
+                    m.pos,
+                    format!("MODULE {} EXPORTS {}, which it does not declare", m.name, e),
+                ));
+            }
+        }
+    }
+    out.diagnostics.extend(qd);
 
     // ---- data division
     let data: Vec<Token> = toks[..pd].to_vec();
@@ -597,6 +690,86 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             }
         }
     }
+    // INTERFACE name. 01 records... END INTERFACE.  and  PROGRAM-ID. X IMPLEMENTS I, J.
+    let mut interfaces: Vec<Interface> = vec![];
+    {
+        let mut open: Option<usize> = None;
+        let mut k = 0;
+        while k < data.len() {
+            let after_period = k == 0 || data[k - 1].kind == TokKind::Period;
+            if after_period
+                && w(&data[k], "INTERFACE")
+                && data
+                    .get(k + 1)
+                    .map(|t| t.kind == TokKind::Word)
+                    .unwrap_or(false)
+                && period_at(&data, k + 2)
+            {
+                if open.is_some() {
+                    out.diagnostics.push(Diagnostic::error(
+                        data[k].pos,
+                        "INTERFACE inside an INTERFACE",
+                    ));
+                }
+                interfaces.push(Interface {
+                    name: data[k + 1].up.clone(),
+                    records: vec![],
+                    pos: data[k].pos,
+                });
+                open = Some(interfaces.len() - 1);
+                drop.extend([k, k + 1, k + 2]);
+                k += 3;
+                continue;
+            }
+            if after_period && w(&data[k], "END") && word_at(&data, k + 1, "INTERFACE") {
+                let e = (k..data.len())
+                    .find(|&q| data[q].kind == TokKind::Period)
+                    .unwrap_or(data.len() - 1);
+                drop.extend(k..=e);
+                if open.take().is_none() {
+                    out.diagnostics.push(Diagnostic::error(
+                        data[k].pos,
+                        "END INTERFACE without INTERFACE",
+                    ));
+                }
+                k = e + 1;
+                continue;
+            }
+            if let Some(ix) = open {
+                if after_period && matches!(is_level(&data[k]), Some(1) | Some(77)) {
+                    if let Some(n) = entry_name(&data, k) {
+                        interfaces[ix].records.push(n);
+                    }
+                }
+            }
+            if w(&data[k], "IMPLEMENTS") {
+                let e = (k..data.len())
+                    .find(|&q| data[q].kind == TokKind::Period)
+                    .unwrap_or(data.len() - 1);
+                for q in k + 1..e {
+                    if data[q].kind == TokKind::Word {
+                        out.implements.push((data[q].up.clone(), data[q].pos));
+                    }
+                }
+                drop.extend(k..e);
+                k = e;
+                continue;
+            }
+            k += 1;
+        }
+        if open.is_some() {
+            out.diagnostics.push(Diagnostic::error(
+                interfaces[open.unwrap()].pos,
+                "INTERFACE has no END INTERFACE",
+            ));
+        }
+        for (n, p) in &out.implements {
+            if !interfaces.iter().any(|i| &i.name == n) {
+                out.diagnostics.push(Diagnostic::error(*p, format!("IMPLEMENTS {}: no INTERFACE {} here (COPY its copybook into the LINKAGE SECTION)", n, n)));
+            }
+        }
+    }
+    let iface_names: HashSet<String> = interfaces.iter().map(|i| i.name.clone()).collect();
     let mut data_out: Vec<Token> = vec![];
     {
         let starts: HashMap<usize, usize> = ents.iter().cloned().collect();
@@ -654,6 +827,8 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         unions: &unions,
         conds: &conds,
         waitgroups: &waitgroups,
+        interfaces: &iface_names,
+        iface_calls: vec![],
         sites: 0,
         fcount: 0,
         diags: vec![],
@@ -663,6 +838,10 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     };
     let first_pos = toks.first().map(|t| t.pos).unwrap_or_default();
     let main_masked = mask(&main_body, &mut ctx);
+    let mut qd = vec![];
+    for f in &mut ctx.fstrings {
+        holes_map(f, |t| qualify(t, &mods, None, &mut qd));
+    }
     let mut global_decls = std::mem::take(&mut ctx.decls);
     global_decls.extend(gen(
         "01 CPP-SELF PIC 9(4) COMP-5 VALUE 1. 01 CPP-SELECT PIC 9(4) COMP-5.",
@@ -738,11 +917,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         let locals = rn.apply(&locals, false);
         let body = rn.apply(&body, true);
         for f in &mut ctx.fstrings[fbefore..] {
-            for p in &mut f.parts {
-                if let FPart::Hole { toks, .. } = p {
-                    *toks = rn.apply(toks, true);
-                }
-            }
+            holes_map(f, |t| rn.apply(&qualify(t, &mods, None, &mut qd), true));
         }
         global_decls.extend(locals);
         routine_toks.extend(gen(&format!("CPP-R-{} SECTION.", r.name), r.pos));
@@ -754,6 +929,36 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             pos: r.pos,
         });
     }
+
+    // ---- modules: static storage and paragraphs under MODULE--NAME
+    let mut module_toks: Vec<Token> = vec![];
+    for m in &msrc {
+        let fbefore = ctx.fstrings.len();
+        let body = mask(&m.body, &mut ctx);
+        let mut data = m.data.clone();
+        for (st, _) in entries(&data) {
+            if is_level(&data[st]) == Some(77) {
+                data[st] = gen("01", data[st].pos).remove(0);
+            }
+        }
+        data.extend(std::mem::take(&mut ctx.decls));
+        let mi = &mods[&m.name];
+        let rn = Renamer {
+            routine: &m.name,
+            names: &mi.names,
+            indexes: &mi.indexes,
+            paras: &mi.paras,
+        };
+        global_decls.extend(rn.apply(&data, false));
+        module_toks.extend(gen(&format!("CPP-M-{} SECTION.", m.name), m.pos));
+        module_toks.extend(rn.apply(&body, false));
+        for f in &mut ctx.fstrings[fbefore..] {
+            holes_map(f, |t| {
+                rn.apply(&qualify(t, &mods, Some(&m.name), &mut qd), false)
+            });
+        }
+    }
+    ctx.diags.extend(qd);
 
     // ---- assemble
     let ws_insert = ws_insert_point(&data_out);
@@ -776,11 +981,20 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             tokens.extend(global_decls);
         }
     }
+    let mut tokens = expand_like(tokens, &mut out.diagnostics);
     tokens.extend(toks[pd..=hdr_end].iter().cloned());
     tokens.extend(main_masked);
+    if !module_toks.is_empty() || !tpl_procs.is_empty() {
+        // falling off the end of the main program must not run module or template code
+        tokens.extend(gen("CPP-GUARD. GOBACK.", first_pos));
+        tokens.extend(tpl_procs);
+        tokens.extend(module_toks);
+    }
     tokens.extend(routine_toks);
     tokens.extend(tail);
 
+    out.iface_calls = std::mem::take(&mut ctx.iface_calls);
+    out.interfaces = interfaces;
     out.concurrent = ctx.blocking || !rsrc.is_empty() || !channels.is_empty();
     out.diagnostics.extend(ctx.diags);
     out.fstrings = ctx.fstrings;
@@ -1244,6 +1458,28 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 }
                 i += 2;
             }
+            "CALL" => {
+                let j = if t
+                    .get(i + 1)
+                    .map(|y| y.kind == TokKind::Literal)
+                    .unwrap_or(false)
+                {
+                    i + 2
+                } else {
+                    ident_end(t, i + 1)
+                };
+                out.extend(t[i..j.min(t.len())].iter().cloned());
+                if word_at(t, j, "AS")
+                    && t.get(j + 1)
+                        .map(|y| ctx.interfaces.contains(&y.up))
+                        .unwrap_or(false)
+                {
+                    ctx.iface_calls.push((pos, t[j + 1].up.clone()));
+                    i = j + 2;
+                } else {
+                    i = j;
+                }
+            }
             "GO" if word_at(t, i + 1, "ROUTINE") => {
                 let r = t.get(i + 2).map(|y| y.up.clone()).unwrap_or_default();
                 if !ctx.routines.contains(&r) {
@@ -1393,4 +1629,471 @@ fn stage_move(val: &[Token], stage: &str, pos: Pos) -> Vec<Token> {
         v.extend(gen(&format!("TO {}", stage), pos));
     }
     v
+}
+
+pub(crate) fn scoped(prefix: &str, n: &str) -> String {
+    let s = format!("{}--{}", prefix, n);
+    if s.len() <= 60 {
+        s
+    } else {
+        let h = n
+            .bytes()
+            .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32))
+            % 100000;
+        format!(
+            "{}--{}{}",
+            &prefix[..prefix.len().min(20)],
+            &n[..n.len().min(30)],
+            h
+        )
+    }
+}
+
+struct ModInfo {
+    names: HashSet<String>,
+    indexes: HashSet<String>,
+    paras: HashSet<String>,
+    /// Exported names, with everything under an exported group.
+    exported: HashSet<String>,
+}
+
+fn mod_info(m: &RoutineSrc) -> ModInfo {
+    let mut names = HashSet::new();
+    let mut indexes = HashSet::new();
+    let mut exported: HashSet<String> = m.exports.iter().cloned().collect();
+    let mut open: Option<u8> = None; // level of an exported group being walked
+    for (s, e) in entries(&m.data) {
+        let lvl = is_level(&m.data[s]).unwrap_or(1);
+        let n = entry_name(&m.data, s);
+        if let Some(ol) = open {
+            if lvl != 88 && (lvl <= ol || lvl == 77) {
+                open = None;
+            }
+        }
+        if let Some(n) = &n {
+            names.insert(n.clone());
+            if open.is_some() {
+                exported.insert(n.clone());
+            } else if m.exports.contains(n) && lvl != 88 {
+                open = Some(if lvl == 77 { 1 } else { lvl });
+            }
+        }
+        for k in s..e {
+            if w(&m.data[k], "INDEXED") {
+                let mut q = k + 1;
+                if word_at(&m.data, q, "BY") {
+                    q += 1;
+                }
+                while q < e && m.data[q].kind == TokKind::Word {
+                    indexes.insert(m.data[q].up.clone());
+                    q += 1;
+                }
+            }
+        }
+    }
+    let mut paras = HashSet::new();
+    let b = &m.body;
+    for k in 0..b.len() {
+        let start = k == 0 || b[k - 1].kind == TokKind::Period;
+        if start && b[k].kind == TokKind::Word && period_at(b, k + 1) && !is_verb(&b[k]) {
+            paras.insert(b[k].up.clone());
+        }
+    }
+    ModInfo {
+        names,
+        indexes,
+        paras,
+        exported,
+    }
+}
+
+/// `X OF REC IN MODULE` becomes `MODULE--X OF MODULE--REC`; a name that the
+/// module does not export can only be reached from inside the module.
+fn qualify(
+    t: &[Token],
+    mods: &HashMap<String, ModInfo>,
+    inside: Option<&str>,
+    d: &mut Vec<Diagnostic>,
+) -> Vec<Token> {
+    if mods.is_empty() {
+        return t.to_vec();
+    }
+    let mut out: Vec<Token> = vec![];
+    for x in t {
+        let qual = out.len() >= 2
+            && x.kind == TokKind::Word
+            && mods.contains_key(&x.up)
+            && (out[out.len() - 1].is_word("IN") || out[out.len() - 1].is_word("OF"))
+            && out[out.len() - 2].kind == TokKind::Word;
+        if !qual {
+            out.push(x.clone());
+            continue;
+        }
+        let mi = &mods[&x.up];
+        out.pop();
+        let mut chain = vec![out.len() - 1];
+        let mut k = out.len() - 1;
+        while k >= 2
+            && (out[k - 1].is_word("OF") || out[k - 1].is_word("IN"))
+            && out[k - 2].kind == TokKind::Word
+        {
+            k -= 2;
+            chain.push(k);
+        }
+        let mut visible = inside == Some(x.up.as_str());
+        for &c in &chain {
+            let w0 = out[c].up.clone();
+            if !mi.names.contains(&w0) && !mi.paras.contains(&w0) && !mi.indexes.contains(&w0) {
+                d.push(Diagnostic::error(
+                    out[c].pos,
+                    format!("{} is not declared in MODULE {}", w0, x.up),
+                ));
+                continue;
+            }
+            visible |= mi.exported.contains(&w0);
+            let n = scoped(&x.up, &w0);
+            out[c].text = n.clone();
+            out[c].up = n;
+        }
+        if !visible {
+            let c = chain[chain.len() - 1];
+            d.push(Diagnostic::error(
+                x.pos,
+                format!(
+                    "{} is private to MODULE {}: add it to the module's EXPORTS",
+                    out[c].up.split("--").nth(1).unwrap_or(""),
+                    x.up
+                ),
+            ));
+        }
+    }
+    out
+}
+
+fn holes_map(f: &mut FString, mut g: impl FnMut(&[Token]) -> Vec<Token>) {
+    for p in &mut f.parts {
+        if let FPart::Hole { toks, .. } = p {
+            *toks = g(toks);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- generic copybooks
+
+/// `COPY STACK OF WS-ORDER` where STACK is a template copybook: the loader
+/// (see `lib.rs`) put `:T:` = WS-ORDER and a `CPPTPL-OF WS-ORDER.` line after
+/// the `TEMPLATE STACK.` header. Here the placeholders REPLACING left get
+/// their defaults, the data part stays where the COPY was, and the
+/// PROCEDURE part is returned to go after the main program's paragraphs.
+fn templates(toks: Vec<Token>, d: &mut Vec<Diagnostic>) -> (Vec<Token>, Vec<Token>) {
+    if !toks.iter().any(|t| t.is_word("TEMPLATE")) {
+        return (toks, vec![]);
+    }
+    let mut out = vec![];
+    let mut procs = vec![];
+    let mut count = 0;
+    let mut i = 0;
+    while i < toks.len() {
+        let start = i == 0 || toks[i - 1].kind == TokKind::Period;
+        let hdr = start
+            && w(&toks[i], "TEMPLATE")
+            && toks
+                .get(i + 1)
+                .map(|t| t.kind == TokKind::Word)
+                .unwrap_or(false)
+            && period_at(&toks, i + 2);
+        if !hdr {
+            out.push(toks[i].clone());
+            i += 1;
+            continue;
+        }
+        let name = toks[i + 1].up.clone();
+        let pos = toks[i].pos;
+        let mut k = i + 3;
+        let of = if word_at(&toks, k, "CPPTPL-OF") && period_at(&toks, k + 2) {
+            let o = toks[k + 1].up.clone();
+            k += 3;
+            Some(o)
+        } else {
+            d.push(Diagnostic::error(
+                pos,
+                format!("{} is a generic copybook: COPY {} OF <record>", name, name),
+            ));
+            None
+        };
+        let Some(end) = (k..toks.len().saturating_sub(1))
+            .find(|&q| w(&toks[q], "END") && w(&toks[q + 1], "TEMPLATE"))
+        else {
+            d.push(Diagnostic::error(
+                pos,
+                format!("TEMPLATE {} has no END TEMPLATE", name),
+            ));
+            return (out, procs);
+        };
+        let mut after = end + 2;
+        if period_at(&toks, after) {
+            after += 1;
+        }
+        let Some(ty) = of else {
+            i = after;
+            continue;
+        };
+        let mut vals: HashMap<String, Vec<Token>> = HashMap::new();
+        vals.insert("NAME".into(), gen(&format!("{}-{}", ty, name), pos));
+        vals.insert("T".into(), gen(&ty, pos));
+        // DEFAULT :P: value.
+        while word_at(&toks, k, "DEFAULT") {
+            let e = (k..end)
+                .find(|&q| toks[q].kind == TokKind::Period)
+                .unwrap_or(end);
+            if toks
+                .get(k + 1)
+                .map(|t| t.kind == TokKind::Colon)
+                .unwrap_or(false)
+                && toks
+                    .get(k + 2)
+                    .map(|t| t.kind == TokKind::Word)
+                    .unwrap_or(false)
+                && toks
+                    .get(k + 3)
+                    .map(|t| t.kind == TokKind::Colon)
+                    .unwrap_or(false)
+            {
+                vals.insert(toks[k + 2].up.clone(), toks[k + 4..e].to_vec());
+            } else if e > k + 1 {
+                // REPLACING already put the caller's value in: DEFAULT value.
+            }
+            k = e + 1;
+        }
+        let body = fill(&toks[k..end], &vals, &name, d);
+        let split = (0..body.len()).find(|&q| {
+            w(&body[q], "PROCEDURE")
+                && period_at(&body, q + 1)
+                && (q == 0 || body[q - 1].kind == TokKind::Period)
+        });
+        match split {
+            Some(q) => {
+                out.extend(body[..q].iter().cloned());
+                count += 1;
+                procs.extend(gen(&format!("CPP-TPL-{}-{} SECTION.", name, count), pos));
+                procs.extend(body[q + 2..].iter().cloned());
+            }
+            None => out.extend(body),
+        }
+        i = after;
+    }
+    (out, procs)
+}
+
+/// Replace the `:P:` placeholders REPLACING left, gluing `:NAME:-SIZE` back into one word.
+fn fill(
+    t: &[Token],
+    vals: &HashMap<String, Vec<Token>>,
+    tpl: &str,
+    d: &mut Vec<Diagnostic>,
+) -> Vec<Token> {
+    let mut out: Vec<Token> = vec![];
+    let mut i = 0;
+    while i < t.len() {
+        let ph = t[i].kind == TokKind::Colon
+            && t.get(i + 1)
+                .map(|x| x.kind == TokKind::Word && !x.ws)
+                .unwrap_or(false)
+            && t.get(i + 2)
+                .map(|x| x.kind == TokKind::Colon && !x.ws)
+                .unwrap_or(false);
+        if !ph {
+            out.push(t[i].clone());
+            i += 1;
+            continue;
+        }
+        let p = t[i + 1].up.clone();
+        let pos = t[i].pos;
+        let Some(v) = vals.get(&p) else {
+            d.push(Diagnostic::error(
+                pos,
+                format!(
+                    "template {}: :{}: has no value (COPY ... REPLACING ==:{}:== BY ==...==)",
+                    tpl, p, p
+                ),
+            ));
+            i += 3;
+            continue;
+        };
+        let mut text = cobfront::preprocess::render(v).trim().to_string();
+        let mut glued = false;
+        if !t[i].ws {
+            if let Some(prev) = out.last() {
+                if matches!(prev.kind, TokKind::Word | TokKind::Number) {
+                    text = format!("{}{}", prev.text, text);
+                    out.pop();
+                    glued = true;
+                }
+            }
+        }
+        let mut j = i + 3;
+        while let Some(nx) = t.get(j) {
+            if !nx.ws && matches!(nx.kind, TokKind::Word | TokKind::Number) {
+                text.push_str(&nx.text);
+                j += 1;
+                glued = true;
+            } else {
+                break;
+            }
+        }
+        let mut new = gen(&text, pos);
+        if let Some(f) = new.first_mut() {
+            f.ws = if glued { true } else { t[i].ws };
+        }
+        out.extend(new);
+        i = j;
+    }
+    out
+}
+
+/// Data description clauses to carry over to a copy: REDEFINES, EXTERNAL,
+/// GLOBAL, INDEXED BY and KEY phrases go; OCCURS goes too unless `occurs`.
+fn copy_clauses(t: &[Token], occurs: bool, d: &mut Vec<Diagnostic>) -> Vec<Token> {
+    let mut out = vec![];
+    let mut i = 0;
+    while i < t.len() {
+        let x = &t[i];
+        match x.up.as_str() {
+            "REDEFINES" if x.kind == TokKind::Word => i += 2,
+            "EXTERNAL" | "GLOBAL" if x.kind == TokKind::Word => i += 1,
+            "INDEXED" | "ASCENDING" | "DESCENDING" if x.kind == TokKind::Word => {
+                i += 1;
+                while i < t.len()
+                    && t[i].kind == TokKind::Word
+                    && !LEVEL_CLAUSES.contains(&t[i].up.as_str())
+                {
+                    i += 1;
+                }
+            }
+            "DEPENDING" if x.kind == TokKind::Word => {
+                d.push(Diagnostic::error(
+                    x.pos,
+                    "LIKE can't copy an OCCURS ... DEPENDING ON table",
+                ));
+                i += 3;
+            }
+            "OCCURS" if x.kind == TokKind::Word && !occurs => {
+                i += 1;
+                while i < t.len()
+                    && (t[i].kind == TokKind::Number || t[i].is_word("TO") || t[i].is_word("TIMES"))
+                {
+                    i += 1;
+                }
+            }
+            _ => {
+                out.push(x.clone());
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// `05 X LIKE Y`: X gets Y's layout. An elementary Y gives its PICTURE and
+/// USAGE; a group Y gives a copy of its entries, named FILLER, so X moves
+/// as a whole and its parts stay Y's.
+fn expand_like(t: Vec<Token>, d: &mut Vec<Diagnostic>) -> Vec<Token> {
+    let ents = entries(&t);
+    if !ents
+        .iter()
+        .any(|&(s, e)| (s..e).any(|k| t[k].is_word("LIKE")))
+    {
+        return t;
+    }
+    let by_name: HashMap<String, usize> = ents
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, &(s, _))| entry_name(&t, s).map(|n| (n, ix)))
+        .collect();
+    let mut out: Vec<Token> = vec![];
+    let mut k = 0;
+    let mut ei = 0;
+    while k < t.len() {
+        let Some(&(s, e)) = ents.get(ei).filter(|&&(s, _)| s == k) else {
+            out.push(t[k].clone());
+            k += 1;
+            continue;
+        };
+        ei += 1;
+        let Some(lk) = (s..e).find(|&q| t[q].is_word("LIKE")) else {
+            out.extend(t[s..=e].iter().cloned());
+            k = e + 1;
+            continue;
+        };
+        let lvl = is_level(&t[s]).unwrap_or(1);
+        let target = t.get(lk + 1).map(|x| x.up.clone()).unwrap_or_default();
+        let Some(&ti) = by_name.get(&target) else {
+            d.push(Diagnostic::error(
+                t[lk].pos,
+                format!("LIKE {}: no data item {} here", target, target),
+            ));
+            k = e + 1;
+            continue;
+        };
+        let (ts, te) = ents[ti];
+        let tl = is_level(&t[ts]).unwrap_or(1);
+        let tl = if tl == 77 { 1 } else { tl };
+        let mut subs = vec![];
+        for &(ss, se) in &ents[ti + 1..] {
+            let l = is_level(&t[ss]).unwrap_or(1);
+            if l == 88 {
+                continue;
+            }
+            if l <= tl || l == 77 || l == 66 {
+                break;
+            }
+            subs.push((ss, se, l));
+        }
+        let pos = t[s].pos;
+        let mut head: Vec<Token> = t[s..lk].to_vec();
+        head.extend(t[lk + 2..e].iter().cloned());
+        let tclauses = |q: usize| {
+            if entry_name(&t, q).is_some()
+                || t.get(q + 1).map(|x| x.is_word("FILLER")).unwrap_or(false)
+            {
+                q + 2
+            } else {
+                q + 1
+            }
+        };
+        if subs.is_empty() {
+            out.extend(head);
+            out.extend(copy_clauses(&t[tclauses(ts)..te], false, d));
+            out.extend(gen(".", pos));
+        } else {
+            out.extend(head);
+            out.extend(gen(".", pos));
+            let mut skip: Option<u8> = None;
+            for (ss, se, l) in subs {
+                if let Some(sl) = skip {
+                    if l > sl {
+                        continue;
+                    }
+                    skip = None;
+                }
+                if (ss..se).any(|q| t[q].is_word("REDEFINES")) {
+                    skip = Some(l);
+                    continue;
+                }
+                let nl = lvl as u32 + (l as u32 - tl as u32);
+                if nl > 49 {
+                    d.push(Diagnostic::error(
+                        pos,
+                        format!("LIKE {}: the copy nests deeper than level 49", target),
+                    ));
+                    break;
+                }
+                out.extend(gen(&format!("{:02} FILLER", nl), pos));
+                out.extend(copy_clauses(&t[tclauses(ss)..se], true, d));
+                out.extend(gen(".", pos));
+            }
+        }
+        k = e + 1;
+    }
+    out
 }

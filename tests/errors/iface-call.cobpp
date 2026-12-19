@@ -1,0 +1,22 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SHAPESMAIN.
+      *> Every CALL ... AS SHAPE-API is checked against the interface:
+      *> pass a record of another layout and cobolpp stops. CIRCLE and
+      *> RECT are checked against the same copybook by IMPLEMENTS.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       COPY "shape-api.cpy".
+       01 MY-DIMS.
+          05 SIDE-1   PIC 9(3) VALUE 3.
+          05 SIDE-2   PIC 9(4) VALUE 4.
+       01 RESULT      PIC 9(7)V99.
+       01 PROG-NAME   PIC X(8).
+       PROCEDURE DIVISION.
+           MOVE 10 TO DIM-A
+           MOVE "CIRCLE" TO PROG-NAME
+           CALL PROG-NAME AS SHAPE-API USING SHAPE-IN AREA-OUT
+           DISPLAY F"{PROG-NAME} area {AREA-OUT}"
+           MOVE "RECT" TO PROG-NAME
+           CALL PROG-NAME AS SHAPE-API USING MY-DIMS RESULT
+           DISPLAY F"{PROG-NAME} area {RESULT}"
+           STOP RUN.

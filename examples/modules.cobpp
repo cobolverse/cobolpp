@@ -1,0 +1,49 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. MODULES.
+      *> Two modules each declare TOTAL and ADD-LINE. Inside a module
+      *> its own names need no prefix; outside, COBOL's own qualifier
+      *> reaches them: TOTAL IN BILLING, PERFORM ADD-LINE IN BILLING.
+      *> Only what a module EXPORTS can be reached from outside.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 QTY      PIC 9(3).
+       01 PRICE    PIC 9(5)V99.
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           MOVE 3 TO QTY
+           MOVE 19.99 TO PRICE
+           PERFORM ADD-LINE IN BILLING
+           PERFORM ADD-LINE IN SHIPPING
+           MOVE 1 TO QTY
+           MOVE 250.00 TO PRICE
+           PERFORM ADD-LINE IN BILLING
+           PERFORM ADD-LINE IN SHIPPING
+           DISPLAY F"billing total {TOTAL IN BILLING}"
+           DISPLAY F"shipping total {TOTAL IN SHIPPING}"
+           DISPLAY F"lines billed {LINES OF COUNTS IN BILLING}".
+
+       MODULE BILLING EXPORTS TOTAL, COUNTS, ADD-LINE.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 TOTAL    PIC 9(7)V99 VALUE 0.
+       01 COUNTS.
+          05 LINES PIC 9(4) VALUE 0.
+       01 SUBTOTAL PIC 9(7)V99.
+       PROCEDURE DIVISION.
+       ADD-LINE.
+           COMPUTE SUBTOTAL = QTY * PRICE
+           PERFORM APPLY-TAX
+           ADD SUBTOTAL TO TOTAL
+           ADD 1 TO LINES.
+       APPLY-TAX.
+           COMPUTE SUBTOTAL ROUNDED = SUBTOTAL * 1.1.
+       END MODULE BILLING.
+
+       MODULE SHIPPING EXPORTS TOTAL, ADD-LINE.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 TOTAL    PIC 9(5)V99 VALUE 0.
+       PROCEDURE DIVISION.
+       ADD-LINE.
+           COMPUTE TOTAL = TOTAL + 4.50 + QTY * 0.25.
+       END MODULE SHIPPING.

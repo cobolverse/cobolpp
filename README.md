@@ -1,7 +1,7 @@
 # COBOL++
 
-Go's goroutines, channels and `select`, tagged unions with an exhaustive `MATCH`, and f-strings,
-for COBOL. `cobolpp` translates COBOL++ to plain COBOL that GnuCOBOL compiles: no runtime library,
+Go's goroutines, channels and `select`, tagged unions with an exhaustive `MATCH`, f-strings,
+modules with private names, interfaces checked at CALL, and generic copybooks, for COBOL. `cobolpp` translates COBOL++ to plain COBOL that GnuCOBOL compiles: no runtime library,
 no C, no threads. It is built on [cobfront](https://github.com/iladin/cobfront), which reads the
 source (COPY ... REPLACING included), parses the result and prints the output.
 
@@ -142,6 +142,115 @@ trailing spaces, and `{X:picture}` formats with an edit picture of your own. `{{
 braces. Holes hold data names (qualified, subscripted or reference-modified), not expressions.
 The result is `FUNCTION CONCATENATE` of the pieces.
 
+## Modules and namespaces
+
+```cobol
+           PERFORM ADD-LINE IN BILLING
+           DISPLAY F"billing total {TOTAL IN BILLING}"
+       ...
+       MODULE BILLING EXPORTS TOTAL, ADD-LINE.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 TOTAL    PIC 9(7)V99 VALUE 0.
+       01 SUBTOTAL PIC 9(7)V99.
+       PROCEDURE DIVISION.
+       ADD-LINE.
+           COMPUTE SUBTOTAL = QTY * PRICE
+           ADD SUBTOTAL TO TOTAL.
+       END MODULE BILLING.
+```
+
+A MODULE has its own WORKING-STORAGE and paragraphs. Inside it, its names need no prefix, so two
+modules can both have a TOTAL and an ADD-LINE. Outside, COBOL's own qualifier reaches them:
+`TOTAL IN BILLING`, `LINES OF COUNTS IN BILLING`, `PERFORM ADD-LINE IN BILLING`. Only what the module
+EXPORTS can be reached from outside (a group exports everything under it); anything else stops
+translation with `SUBTOTAL is private to MODULE BILLING`. Module code sees the program's own
+WORKING-STORAGE. Behind it, each name becomes `BILLING--TOTAL`. See
+[examples/modules.cobpp](examples/modules.cobpp).
+
+## Interfaces
+
+An interface is a copybook that names the parameters a family of programs takes:
+
+```cobol
+      *> shape-api.cpy
+       INTERFACE SHAPE-API.
+       01 SHAPE-IN.
+          05 DIM-A    PIC 9(3).
+          05 DIM-B    PIC 9(3).
+       01 AREA-OUT    PIC 9(7)V99.
+       END INTERFACE.
+```
+
+A program that implements it says so, and cobolpp checks that its `PROCEDURE DIVISION USING` matches
+the interface's records in number and layout:
+
+```cobol
+       PROGRAM-ID. CIRCLE IMPLEMENTS SHAPE-API.
+       ...
+       LINKAGE SECTION.
+       COPY "shape-api.cpy".
+       PROCEDURE DIVISION USING SHAPE-IN AREA-OUT.
+```
+
+A caller names the interface on the CALL, and every argument is checked against it, even when the
+program to call is only known at run time:
+
+```cobol
+           CALL PROG-NAME AS SHAPE-API USING MY-DIMS RESULT
+      *> error: CALL ... AS SHAPE-API: item 1 (MY-DIMS) is a group of 7 bytes,
+      *>        the interface's SHAPE-IN is a group of 6 bytes
+```
+
+Layouts compare by storage (PICTURE, USAGE, OCCURS, nesting), not by name, so a caller can pass its
+own records. See [examples/interfaces](examples/interfaces).
+
+## Generic copybooks
+
+A template copybook starts with `TEMPLATE`, and `:T:` in it stands for the record it is
+instantiated with:
+
+```cobol
+      *> stack.cpy
+       TEMPLATE STACK.
+       DEFAULT :CAPACITY: 100.
+       01 :NAME:.
+          05 :NAME:-SIZE  PIC 9(8) COMP-5 VALUE 0.
+             88 :NAME:-EMPTY VALUE 0.
+          05 :NAME:-SLOT OCCURS :CAPACITY:.
+             10 :NAME:-ITEM LIKE :T:.
+       PROCEDURE.
+       :NAME:-PUSH.
+           ADD 1 TO :NAME:-SIZE
+           MOVE :T: TO :NAME:-ITEM (:NAME:-SIZE).
+       :NAME:-POP.
+           MOVE :NAME:-ITEM (:NAME:-SIZE) TO :T:
+           SUBTRACT 1 FROM :NAME:-SIZE.
+       END TEMPLATE.
+```
+
+```cobol
+       COPY STACK OF WS-ORDER.
+       COPY QUEUE OF WS-ORDER
+            REPLACING ==:NAME:== BY ==BACKLOG== ==:CAPACITY:== BY ==3==.
+       ...
+           PERFORM WS-ORDER-STACK-PUSH
+           PERFORM BACKLOG-TAKE
+```
+
+`COPY STACK OF WS-ORDER` is ordinary COBOL syntax (copybook STACK from library WS-ORDER), so
+nothing new is needed to write it. Everything REPLACING does still works; on top of it:
+
+- `:T:` is the record after OF, and `:NAME:` defaults to `<record>-<template>` (`WS-ORDER-STACK`).
+- `DEFAULT :P: value.` gives any other placeholder a default; one with neither a value nor a
+  default stops translation.
+- The part after `PROCEDURE.` becomes paragraphs at the end of the program, so a template brings
+  its operations with it, specialised to the type.
+- `LIKE record` in any data entry copies the record's layout (its PICTURE and USAGE, or its
+  subordinate entries as FILLER), so the element type is declared once.
+
+See [examples/generics](examples/generics) (a stack and a queue, each used for two types).
+
 ## What else
 
 [FEATURES.md](FEATURES.md) ranks the language features that would suit COBOL next, with a sentence
@@ -158,13 +267,17 @@ each on why.
   numeric subscript for anything that must stay per goroutine.
 - One program per file; no nested programs, and no DECLARATIVES in a program with goroutines.
   Channels and unions are declared in WORKING-STORAGE.
+- A MODULE paragraph that SENDs or RECEIVEs can be PERFORMed from the main program but not yet
+  from a ROUTINE.
+- Placeholders in a template work on whole words and parts of words (`:NAME:-SIZE`), not inside
+  literals or PICTURE strings.
 - Names starting `CPP-` belong to the translator.
 - Tested with GnuCOBOL 3.1.2 (locally and in CI on Ubuntu 22.04 and 24.04); not yet on 3.2.
 
 ## Tests
 
 `cargo test` translates every example and every program in `tests/programs`, compiles it with
-`cobc` when it is on PATH, runs it and compares its output and return code with the `.out` next to
+`cobc` when it is on PATH (with the CALLed programs a `.with` file lists), runs it and compares its output and return code with the `.out` next to
 it; checks that every program in `tests/errors` is refused with the message in its `.err`; and checks
 that cobfront parses every translation without a diagnostic. `COBOLPP_BLESS=1 cargo test` rewrites
 the `.out` files.

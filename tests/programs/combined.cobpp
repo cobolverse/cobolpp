@@ -1,0 +1,50 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. COMBINED.
+      *> Goroutines calling into a module, a generic queue, f-strings.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 TICKS    CHANNEL CAPACITY 4 PIC 9(3).
+       01 DONE     WAIT-GROUP.
+       01 TICK     PIC 9(3).
+       COPY QUEUE OF TICK REPLACING ==:NAME:== BY ==SEEN==.
+       PROCEDURE DIVISION.
+           ADD 2 TO DONE
+           GO ROUTINE TICKER USING 1
+           GO ROUTINE TICKER USING 100
+           WAIT DONE
+           CLOSE TICKS
+           PERFORM UNTIL 1 = 0
+               RECEIVE TICKS INTO TICK
+                   ON CLOSED EXIT PERFORM
+               END-RECEIVE
+               PERFORM SEEN-ADD
+           END-PERFORM
+           PERFORM UNTIL SEEN-EMPTY
+               PERFORM SEEN-TAKE
+               DISPLAY F"tick {TICK}"
+           END-PERFORM
+           DISPLAY F"counted {CALLS IN COUNTER} calls"
+           STOP RUN.
+
+       MODULE COUNTER EXPORTS CALLS, BUMP.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 CALLS PIC 9(3) VALUE 0.
+       PROCEDURE DIVISION.
+       BUMP.
+           ADD 1 TO CALLS.
+       END MODULE COUNTER.
+
+       ROUTINE TICKER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 BASE PIC 9(3).
+       01 K    PIC 9.
+       PROCEDURE DIVISION USING BASE.
+           PERFORM VARYING K FROM 0 BY 1 UNTIL K > 1
+               PERFORM BUMP IN COUNTER
+               COMPUTE TICK = BASE + K
+               SEND TICK TO TICKS
+           END-PERFORM
+           SUBTRACT 1 FROM DONE.
+       END ROUTINE TICKER.

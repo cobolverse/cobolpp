@@ -1,0 +1,41 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ORDERS.
+      *> Generic copybooks: one STACK and one QUEUE template, each
+      *> instantiated for two element types. The element layout comes
+      *> from the record named after OF, so nothing is declared twice.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-ORDER.
+          05 ORDER-ID   PIC 9(4).
+          05 CUSTOMER   PIC X(10).
+          05 AMOUNT     PIC S9(5)V99 COMP-3.
+       01 WS-CODE       PIC X(3).
+       COPY STACK OF WS-ORDER.
+       COPY STACK OF WS-CODE REPLACING ==:NAME:== BY ==CODES==.
+       COPY QUEUE OF WS-ORDER
+            REPLACING ==:NAME:== BY ==BACKLOG== ==:CAPACITY:== BY ==3==.
+       01 I             PIC 9.
+       PROCEDURE DIVISION.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 3
+               COMPUTE ORDER-ID = I * 100
+               MOVE F"cust-{I}" TO CUSTOMER
+               COMPUTE AMOUNT = I * 12.5 - 40
+               PERFORM WS-ORDER-STACK-PUSH
+               PERFORM BACKLOG-ADD
+           END-PERFORM
+           MOVE "ABC" TO WS-CODE PERFORM CODES-PUSH
+           MOVE "XYZ" TO WS-CODE PERFORM CODES-PUSH
+           DISPLAY "stack, last in first out:"
+           PERFORM UNTIL WS-ORDER-STACK-EMPTY
+               PERFORM WS-ORDER-STACK-POP
+               DISPLAY F"  {ORDER-ID} {CUSTOMER} {AMOUNT}"
+           END-PERFORM
+           DISPLAY "queue, first in first out:"
+           PERFORM UNTIL BACKLOG-EMPTY
+               PERFORM BACKLOG-TAKE
+               DISPLAY F"  {ORDER-ID} {CUSTOMER}"
+           END-PERFORM
+           PERFORM CODES-POP
+           DISPLAY F"top code {WS-CODE}"
+           DISPLAY "one more add than the queue holds:"
+           PERFORM 4 TIMES PERFORM BACKLOG-ADD END-PERFORM.

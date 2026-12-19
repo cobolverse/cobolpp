@@ -447,6 +447,7 @@ pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts) -> Lowered {
         tmps: 0,
     };
     unions(prog, &mut g);
+    interfaces(prog, &mut g);
     fstrings(prog, &mut g);
     raw_markers(prog, &mut g);
     g.indexes = index_names(&prog.data);
@@ -602,6 +603,218 @@ fn unions(prog: &mut Program, g: &mut Global) {
             }
         }
         item.children = kids;
+    }
+}
+
+// ---------------------------------------------------------------- interfaces
+
+/// What an item's storage looks like, names and VALUEs left out: two items
+/// with the same fingerprint can be passed for each other.
+fn fingerprint(it: &DataItem) -> String {
+    let occ = it
+        .occurs
+        .as_ref()
+        .map(|o| format!("*{}", o.max))
+        .unwrap_or_default();
+    if !it.children.is_empty() {
+        let kids: Vec<String> = it
+            .children
+            .iter()
+            .filter(|c| !matches!(c.level, 66 | 88))
+            .map(fingerprint)
+            .collect();
+        return format!("({}){}", kids.join(","), occ);
+    }
+    let usage = match &it.usage {
+        None => "Display".to_string(),
+        Some(u) => format!("{:?}", u),
+    };
+    match &it.picture {
+        Some(p) => format!(
+            "{:?}/{}/{}/{}/{}/{}{}",
+            p.category, p.size, p.digits, p.scale, p.signed, usage, occ
+        ),
+        None => format!("{}{}", usage, occ),
+    }
+}
+
+fn describe(it: &DataItem) -> String {
+    let occ = it
+        .occurs
+        .as_ref()
+        .map(|o| format!(" OCCURS {}", o.max))
+        .unwrap_or_default();
+    if !it.children.is_empty() {
+        return format!(
+            "a group of {} bytes{}",
+            size_of(it) / it.occurs.as_ref().map(|o| o.max.max(1) as u64).unwrap_or(1),
+            occ
+        );
+    }
+    let u = match &it.usage {
+        None | Some(Usage::Display) => String::new(),
+        Some(Usage::Binary) => " COMP".into(),
+        Some(Usage::Packed) => " COMP-3".into(),
+        Some(u) => format!(" {:?}", u)
+            .split([' ', '{'])
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_uppercase(),
+    };
+    match &it.picture {
+        Some(p) => format!("PIC {}{}{}", p.text, u, occ),
+        None => format!("{}{}", u.trim(), occ),
+    }
+}
+
+fn interfaces(prog: &mut Program, g: &mut Global) {
+    if g.d.interfaces.is_empty() {
+        return;
+    }
+    let data = prog.data.clone();
+    let sig = |name: &str| -> Option<Vec<(String, Option<DataItem>)>> {
+        let i = g.d.interfaces.iter().find(|i| i.name == name)?;
+        Some(
+            i.records
+                .iter()
+                .map(|r| (r.clone(), find_data(&data, r).cloned()))
+                .collect(),
+        )
+    };
+    let mut errs = vec![];
+    for (iname, pos) in &g.d.implements {
+        let Some(params) = sig(iname) else { continue };
+        let using: Vec<Ident> = prog
+            .procedure
+            .as_ref()
+            .map(|pd| pd.using.iter().map(|u| u.name.clone()).collect())
+            .unwrap_or_default();
+        if using.len() != params.len() {
+            errs.push((*pos, format!("{} IMPLEMENTS {}: PROCEDURE DIVISION USING takes {}, the interface has {} ({})", prog.name, iname, items(using.len()), params.len(), params.iter().map(|p| p.0.as_str()).collect::<Vec<_>>().join(", "))));
+            continue;
+        }
+        for (k, (u, (pname, pit))) in using.iter().zip(&params).enumerate() {
+            let (Some(a), Some(b)) = (find_data(&data, &u.name), pit) else {
+                continue;
+            };
+            if fingerprint(a) != fingerprint(b) {
+                errs.push((
+                    u.pos,
+                    format!(
+                        "{} IMPLEMENTS {}: USING item {} ({}) is {}, the interface's {} is {}",
+                        prog.name,
+                        iname,
+                        k + 1,
+                        u.name,
+                        describe(a),
+                        pname,
+                        describe(b)
+                    ),
+                ));
+            }
+        }
+    }
+    let calls: HashMap<Pos, String> = g.d.iface_calls.iter().cloned().collect();
+    let mut check = |st: &Statement| {
+        let Some(iname) = calls.get(&st.pos) else {
+            return;
+        };
+        let Stmt::Call { using, .. } = &st.stmt else {
+            return;
+        };
+        let Some(params) = sig(iname) else { return };
+        if using.len() != params.len() {
+            errs.push((
+                st.pos,
+                format!(
+                    "CALL ... AS {} passes {}; the interface takes {} ({})",
+                    iname,
+                    items(using.len()),
+                    params.len(),
+                    params
+                        .iter()
+                        .map(|p| p.0.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
+            return;
+        }
+        for (k, (arg, (pname, pit))) in using.iter().zip(&params).enumerate() {
+            let Some(want) = pit else { continue };
+            let n = k + 1;
+            match &arg.value {
+                Some(Operand::Ident { ident }) => {
+                    if ident.refmod.is_some() {
+                        errs.push((st.pos, format!("CALL ... AS {}: item {} is reference-modified, so its layout can't be checked; pass a data item", iname, n)));
+                        continue;
+                    }
+                    let Some(have) = find_data(&data, &ident.name) else {
+                        continue;
+                    };
+                    let mut have = have.clone();
+                    if !ident.subscripts.is_empty() {
+                        have.occurs = None;
+                    }
+                    if fingerprint(&have) != fingerprint(want) {
+                        errs.push((
+                            st.pos,
+                            format!(
+                                "CALL ... AS {}: item {} ({}) is {}, the interface's {} is {}",
+                                iname,
+                                n,
+                                printer::ident(ident),
+                                describe(&have),
+                                pname,
+                                describe(want)
+                            ),
+                        ));
+                    }
+                }
+                Some(Operand::Literal { lit }) => {
+                    let ok = match (&want.picture, lit.kind) {
+                        (Some(p), LitKind::Numeric) => p.category == PicCategory::Numeric,
+                        (Some(p), LitKind::Alphanumeric) => {
+                            p.category != PicCategory::Numeric
+                                && lit.value.chars().count() as u32 <= p.size
+                        }
+                        _ => want.children.is_empty(),
+                    };
+                    if !ok {
+                        errs.push((st.pos, format!("CALL ... AS {}: item {} ({}) doesn't fit the interface's {}, which is {}", iname, n, lit.text, pname, describe(want))));
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
+    if let Some(pd) = &prog.procedure {
+        for sec in pd.sections.iter().chain(&pd.declaratives) {
+            for p in &sec.paragraphs {
+                for se in &p.sentences {
+                    for st in &se.statements {
+                        walk(st, &mut check);
+                    }
+                }
+            }
+        }
+    }
+    for (p, m) in errs {
+        g.err(p, m);
+    }
+}
+
+fn items(n: usize) -> String {
+    format!("{} item{}", n, if n == 1 { "" } else { "s" })
+}
+
+fn walk(st: &Statement, f: &mut dyn FnMut(&Statement)) {
+    f(st);
+    for b in children(&st.stmt) {
+        for s in b {
+            walk(s, f);
+        }
     }
 }
 

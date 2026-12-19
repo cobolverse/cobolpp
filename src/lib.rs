@@ -11,6 +11,58 @@ use std::path::{Path, PathBuf};
 
 pub use lower::Opts;
 
+/// Copybook loader for generic copybooks: `COPY STACK OF WS-ORDER` finds
+/// STACK the ordinary way (cobfront falls back from library WS-ORDER to the
+/// usual directories); when its first statement is `TEMPLATE STACK.`, `:T:`
+/// becomes WS-ORDER and a `CPPTPL-OF WS-ORDER.` line tells the desugaring
+/// what the template was instantiated with.
+struct TemplateLoader<'a> {
+    inner: &'a mut dyn cobfront::CopyLoader,
+}
+
+fn template_header(text: &str) -> Option<usize> {
+    for (n, line) in text.lines().enumerate() {
+        let code = if line.len() > 6 && line[..6].chars().all(|c| c.is_ascii_digit() || c == ' ') {
+            &line[6..]
+        } else {
+            line
+        };
+        let t = code.trim();
+        if t.is_empty() || t.starts_with("*>") || code.starts_with('*') || code.starts_with('/') {
+            continue;
+        }
+        return t.to_ascii_uppercase().starts_with("TEMPLATE ").then_some(n);
+    }
+    None
+}
+
+impl cobfront::CopyLoader for TemplateLoader<'_> {
+    fn load(
+        &mut self,
+        name: &str,
+        library: Option<&str>,
+        from: &str,
+    ) -> Result<(String, Vec<u8>), String> {
+        let (path, bytes) = self.inner.load(name, library, from)?;
+        let text = cobfront::source::decode(&bytes);
+        let (Some(h), Some(lib)) = (template_header(&text), library) else {
+            return Ok((path, bytes));
+        };
+        let lib = lib
+            .trim_matches(|c| c == '"' || c == '\'')
+            .to_ascii_uppercase();
+        let mut out = String::new();
+        for (n, line) in text.lines().enumerate() {
+            out.push_str(&line.replace(":T:", &lib).replace(":t:", &lib));
+            out.push('\n');
+            if n == h {
+                out.push_str(&format!("       CPPTPL-OF {}.\n", lib));
+            }
+        }
+        Ok((path, out.into_bytes()))
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Options {
     pub include_dirs: Vec<PathBuf>,
@@ -28,7 +80,8 @@ pub fn translate_source(
         resolve_names: false,
         ..Default::default()
     };
-    let pre = cobfront::preprocess::preprocess(text, path, loader, &copts);
+    let mut tl = TemplateLoader { inner: loader };
+    let pre = cobfront::preprocess::preprocess(text, path, &mut tl, &copts);
     let files = pre.files.clone();
     let render = |d: &cobfront::Diagnostic| d.render(&files);
     let mut errs: Vec<String> = pre

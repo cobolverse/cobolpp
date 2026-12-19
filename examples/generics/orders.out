@@ -1,0 +1,13 @@
+stack, last in first out:
+  300 cust-3 -2.50
+  200 cust-2 -15.00
+  100 cust-1 -27.50
+queue, first in first out:
+  100 cust-1
+  200 cust-2
+  300 cust-3
+top code XYZ
+one more add than the queue holds:
+--- stderr
+panic: add to a full queue
+--- exit 2
