@@ -1,0 +1,18 @@
+[package]
+name = "cobolpp"
+version = "0.1.0"
+edition = "2021"
+description = "COBOL++: goroutines, channels, select, tagged unions, MATCH and f-strings, translated to plain COBOL that GnuCOBOL compiles"
+license = "MIT"
+repository = "https://github.com/iladin/cobolpp"
+
+[lib]
+name = "cobolpp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cobolpp"
+path = "src/main.rs"
+
+[dependencies]
+cobfront = { git = "https://github.com/iladin/cobfront", branch = "printer-pieces", default-features = false }

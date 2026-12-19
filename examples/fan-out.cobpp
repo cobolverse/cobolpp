@@ -1,0 +1,70 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. FANOUT.
+      *> Fan-out, fan-in: four workers square numbers from one channel
+      *> and send results to another. A wait group tells a closer
+      *> routine when every worker is done, so it can close RESULTS.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 JOBS      CHANNEL CAPACITY 8 PIC 9(4).
+       01 RESULTS   CHANNEL CAPACITY 8 PIC 9(8).
+       01 WORKERS   WAIT-GROUP.
+       01 W         PIC 9.
+       01 N         PIC 9(4).
+       01 SQUARE    PIC 9(8).
+       01 GRAND     PIC 9(10) VALUE 0.
+       01 GOT       PIC 9(4) VALUE 0.
+       01 RESULTS-OPEN PIC X VALUE "Y".
+          88 RESULTS-DONE VALUE "N".
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           PERFORM VARYING W FROM 1 BY 1 UNTIL W > 4
+               ADD 1 TO WORKERS
+               GO ROUTINE WORKER USING W
+           END-PERFORM
+           GO ROUTINE CLOSER
+           PERFORM FEED
+           PERFORM COLLECT UNTIL RESULTS-DONE
+           DISPLAY F"{GOT} results, sum of squares {GRAND}"
+           STOP RUN.
+       FEED.
+           PERFORM VARYING N FROM 1 BY 1 UNTIL N > 20
+               SEND N TO JOBS
+           END-PERFORM
+           CLOSE JOBS.
+       COLLECT.
+           RECEIVE RESULTS INTO SQUARE
+               ON CLOSED SET RESULTS-DONE TO TRUE
+               NOT ON CLOSED
+                   ADD 1 TO GOT
+                   ADD SQUARE TO GRAND
+           END-RECEIVE.
+
+       ROUTINE WORKER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 ID       PIC 9.
+       01 JOB      PIC 9(4).
+       01 HANDLED  PIC 9(4) VALUE 0.
+       01 MORE     PIC X VALUE "Y".
+          88 NO-MORE VALUE "N".
+       PROCEDURE DIVISION USING ID.
+           PERFORM TAKE-ONE UNTIL NO-MORE
+           DISPLAY F"worker {ID} handled {HANDLED} jobs"
+           SUBTRACT 1 FROM WORKERS
+           GOBACK.
+       TAKE-ONE.
+           RECEIVE JOBS INTO JOB
+               ON CLOSED SET NO-MORE TO TRUE
+           END-RECEIVE
+           IF NOT NO-MORE
+               ADD 1 TO HANDLED
+               SEND JOB * JOB TO RESULTS
+               YIELD
+           END-IF.
+       END ROUTINE WORKER.
+
+       ROUTINE CLOSER.
+       PROCEDURE DIVISION.
+           WAIT WORKERS
+           CLOSE RESULTS.
+       END ROUTINE CLOSER.

@@ -1,0 +1,47 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. PRODCONS.
+      *> One producer, one consumer, a buffered channel between them.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 JOBS     CHANNEL CAPACITY 3 PIC 9(4).
+       01 DONE-CH  CHANNEL PIC 9(6).
+       01 TOTAL    PIC 9(6).
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           GO ROUTINE PRODUCER USING 10
+           GO ROUTINE CONSUMER
+           RECEIVE DONE-CH INTO TOTAL
+           DISPLAY F"consumer is done, total {TOTAL}"
+           STOP RUN.
+
+       ROUTINE PRODUCER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 COUNT-TO PIC 9(4).
+       01 I        PIC 9(4).
+       PROCEDURE DIVISION USING COUNT-TO.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > COUNT-TO
+               DISPLAY F"produce {I}"
+               SEND I TO JOBS
+           END-PERFORM
+           CLOSE JOBS.
+       END ROUTINE PRODUCER.
+
+       ROUTINE CONSUMER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 JOB      PIC 9(4).
+       01 SUM-UP   PIC 9(6) VALUE 0.
+       01 FINISHED PIC X VALUE "N".
+          88 NO-MORE-JOBS VALUE "Y".
+       PROCEDURE DIVISION.
+           PERFORM UNTIL NO-MORE-JOBS
+               RECEIVE JOBS INTO JOB
+                   ON CLOSED SET NO-MORE-JOBS TO TRUE
+                   NOT ON CLOSED
+                       DISPLAY F"    consume {JOB}"
+                       ADD JOB TO SUM-UP
+               END-RECEIVE
+           END-PERFORM
+           SEND SUM-UP TO DONE-CH.
+       END ROUTINE CONSUMER.

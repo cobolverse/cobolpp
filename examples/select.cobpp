@@ -1,0 +1,43 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SELECTER.
+      *> SELECT waits on several channels at once. WHEN OTHER makes it
+      *> a non-blocking poll, like Go's default case.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 NUMBERS  CHANNEL PIC S9(4).
+       01 WORDS    CHANNEL CAPACITY 2 PIC X(10).
+       01 QUIT     CHANNEL PIC 9.
+       01 N        PIC S9(4).
+       01 WRD      PIC X(10).
+       01 POLLS    PIC 9(4) VALUE 0.
+       01 RUNNING  PIC X VALUE "Y".
+          88 STOPPED VALUE "N".
+       PROCEDURE DIVISION.
+           SELECT
+               WHEN RECEIVE NUMBERS INTO N
+                   DISPLAY "unexpected"
+               WHEN OTHER
+                   DISPLAY "nothing ready yet, not waiting"
+           END-SELECT
+           GO ROUTINE TALKER
+           PERFORM UNTIL STOPPED
+               SELECT
+                   WHEN RECEIVE NUMBERS INTO N
+                       DISPLAY F"number {N}"
+                   WHEN RECEIVE WORDS INTO WRD
+                       DISPLAY F"word {WRD}!"
+                   WHEN RECEIVE QUIT
+                       SET STOPPED TO TRUE
+               END-SELECT
+           END-PERFORM
+           DISPLAY "quit received"
+           STOP RUN.
+
+       ROUTINE TALKER.
+       PROCEDURE DIVISION.
+           SEND -7 TO NUMBERS
+           SEND "hello" TO WORDS
+           SEND "world" TO WORDS
+           SEND 42 TO NUMBERS
+           SEND 1 TO QUIT.
+       END ROUTINE TALKER.

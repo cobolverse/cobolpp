@@ -1,0 +1,29 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. PINGPONG.
+      *> Unbuffered channels: each SEND waits for the other side.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 PING   CHANNEL PIC 9(3).
+       01 PONG   CHANNEL PIC 9(3).
+       01 BALL   PIC 9(3) VALUE 0.
+       PROCEDURE DIVISION.
+           GO ROUTINE PLAYER
+           PERFORM 3 TIMES
+               SEND BALL TO PING
+               RECEIVE PONG INTO BALL
+               DISPLAY F"main got the ball back at {BALL}"
+           END-PERFORM
+           STOP RUN.
+
+       ROUTINE PLAYER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 B PIC 9(3).
+       PROCEDURE DIVISION.
+           PERFORM FOREVER
+               RECEIVE PING INTO B
+               ADD 1 TO B
+               DISPLAY F"  player hits {B}"
+               SEND B TO PONG
+           END-PERFORM.
+       END ROUTINE PLAYER.

@@ -1,0 +1,13 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DEADLOCK.
+      *> Nobody ever sends: like Go, the program reports the deadlock
+      *> and stops with return code 2 instead of hanging.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 NEVER CHANNEL PIC 9.
+       01 X     PIC 9.
+       PROCEDURE DIVISION.
+           DISPLAY "waiting for a value that never comes"
+           RECEIVE NEVER INTO X
+           DISPLAY "unreachable"
+           STOP RUN.
