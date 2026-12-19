@@ -15,4 +15,4 @@ name = "cobolpp"
 path = "src/main.rs"
 
 [dependencies]
-cobfront = { git = "https://github.com/iladin/cobfront", branch = "printer-pieces", default-features = false }
+cobfront = { git = "https://github.com/iladin/cobfront", default-features = false }
