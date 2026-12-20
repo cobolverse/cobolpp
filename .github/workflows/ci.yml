@@ -19,5 +19,7 @@ jobs:
         cargo test
         echo "::endgroup::"
         echo "::group::Show one translation"
-        cargo run -q -- examples/ping-pong.cobpp | head -80
+        # through a file: under pipefail, head closing the pipe early would fail cargo run
+        cargo run -q -- examples/ping-pong.cobpp > "$RUNNER_TEMP/ping-pong.out"
+        head -80 "$RUNNER_TEMP/ping-pong.out"
         echo "::endgroup::"
