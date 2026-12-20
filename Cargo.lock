@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "cobfront"
 version = "0.1.0"
-source = "git+https://github.com/iladin/cobfront#f078dad8c8d3e96e505a564d15d939630165a966"
+source = "git+https://github.com/cobolverse/cobfront#f078dad8c8d3e96e505a564d15d939630165a966"
 
 [[package]]
 name = "cobolpp"

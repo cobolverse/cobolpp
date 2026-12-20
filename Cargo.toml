@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "COBOL++: goroutines, channels, select, tagged unions, MATCH and f-strings, translated to plain COBOL that GnuCOBOL compiles"
 license = "MIT"
-repository = "https://github.com/iladin/cobolpp"
+repository = "https://github.com/cobolverse/cobolpp"
 
 [lib]
 name = "cobolpp"
@@ -15,4 +15,4 @@ name = "cobolpp"
 path = "src/main.rs"
 
 [dependencies]
-cobfront = { git = "https://github.com/iladin/cobfront", default-features = false }
+cobfront = { git = "https://github.com/cobolverse/cobfront", default-features = false }
