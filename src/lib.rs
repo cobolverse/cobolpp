@@ -1,6 +1,6 @@
 //! COBOL++: Go-style goroutines, channels and SELECT, tagged unions with an
 //! exhaustive MATCH, and f-strings, translated to plain COBOL that GnuCOBOL
-//! compiles. Built on [cobfront](https://github.com/iladin/cobfront): its
+//! compiles. Built on [cobfront](https://github.com/cobolverse/cobfront): its
 //! preprocessor reads the source (COPY ... REPLACING included), its parser
 //! checks the result, and its printer writes the output.
 

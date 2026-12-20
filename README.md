@@ -2,7 +2,7 @@
 
 Go's goroutines, channels and `select`, tagged unions with an exhaustive `MATCH`, f-strings,
 modules with private names, interfaces checked at CALL, and generic copybooks, for COBOL. `cobolpp` translates COBOL++ to plain COBOL that GnuCOBOL compiles: no runtime library,
-no C, no threads. It is built on [cobfront](https://github.com/iladin/cobfront), which reads the
+no C, no threads. It is built on [cobfront](https://github.com/cobolverse/cobfront), which reads the
 source (COPY ... REPLACING included), parses the result and prints the output.
 
 ```cobol
@@ -36,7 +36,7 @@ each example, its `.out` is what it prints.
 ## Using it
 
 ```
-cargo install --git https://github.com/iladin/cobolpp
+cargo install --git https://github.com/cobolverse/cobolpp
 cobolpp prog.cobpp -o prog.cob        # translate; then cobc -x prog.cob
 cobolpp run prog.cobpp                # translate, compile and run
 cobolpp check prog.cobpp              # errors only
