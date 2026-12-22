@@ -7,17 +7,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-22.04]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install GnuCOBOL
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gnucobol3 || sudo apt-get install -y gnucobol
-          cobc --version | head -1
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Test (translate, compile and run every example)
-        run: cargo test
-      - name: Show one translation
-        run: cargo run -q -- examples/ping-pong.cobpp | head -80
+        os: [ubuntu-latest]
+    uses: cobolverse/.github/.github/workflows/cobol-ci.yml@main
+    with:
+      name: test (${{ matrix.os }})
+      runs-on: ${{ matrix.os }}
+      gnucobol: true
+      rust: stable
+      run: |
+        echo "::group::Test (translate, compile and run every example)"
+        cargo test
+        echo "::endgroup::"
+        echo "::group::Show one translation"
+        # through a file: under pipefail, head closing the pipe early would fail cargo run
+        cargo run -q -- examples/ping-pong.cobpp > "$RUNNER_TEMP/ping-pong.out"
+        head -80 "$RUNNER_TEMP/ping-pong.out"
+        echo "::endgroup::"
