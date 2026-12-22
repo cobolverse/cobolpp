@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COBOL++: goroutines for COBOL</title>
+<meta name="description" content="Goroutines, channels, SELECT, tagged unions with an exhaustive MATCH, and f-strings, translated to plain COBOL. Try the translator in your browser.">
+<meta property="og:title" content="COBOL++: goroutines for COBOL">
+<meta property="og:description" content="Channels, SELECT, MATCH and f-strings, translated to plain COBOL.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ff7a4d'/><path d='M9 10v12M3 16h12M23 10v12M17 16h12' stroke='%230d1f2b' stroke-width='4'/></svg>">
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<a class="skip" href="#play">Skip to the translator</a>
+<header class="wrap top">
+  <a class="name" href="./">cobolpp</a>
+  <a class="opt" href="#go">For Go people</a>
+  <a class="opt" href="#how">How it works</a>
+  <a href="https://github.com/cobolverse/cobolpp">GitHub</a>
+</header>
+<main>
+<div class="wrap hero">
+  <h1>COBOL<span>++</span></h1>
+  <p class="lead">Go's goroutines and channels, for COBOL. It becomes plain COBOL that GnuCOBOL compiles, with no threads and no runtime library.</p>
+</div>
+<div class="belt"><div class="wrap">
+  <svg viewBox="0 0 1100 120" id="belt" role="img" aria-label="A producer sends numbers into a channel with room for three, and a consumer takes them out"></svg>
+  <p>This replays the real output of the first program below: a channel with room for three between two routines.</p>
+</div></div>
+<section class="play" id="play">
+  <div class="wrap">
+    <h2>Translate some</h2>
+    <p>The translator runs in this page. Try taking a <code>WHEN</code> out of a <code>MATCH</code>.</p>
+    <p class="row"><label for="pick">Program</label> <select id="pick"></select></p>
+    <div class="cols">
+      <div class="pane"><header><span id="file"></span></header><div id="src"></div></div>
+      <div class="pane"><header><span id="tab">COBOL</span> <span class="right"><button class="btn s" id="view" type="button">Show its output</button></span></header><pre id="out" tabindex="0"></pre></div>
+    </div>
+    <p id="said" role="status"></p>
+  </div>
+</section>
+<section id="go">
+  <div class="wrap">
+    <h2>If you know Go</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>COBOL++</th><th>Go</th></tr></thead>
+      <tbody>
+        <tr><td><code>01 C CHANNEL CAPACITY 8 PIC X(20).</code></td><td><code>c := make(chan string, 8)</code></td></tr>
+        <tr><td><code>GO ROUTINE W USING 3</code></td><td><code>go w(3)</code></td></tr>
+        <tr><td><code>SEND X + 1 TO C</code></td><td><code>c &lt;- x + 1</code></td></tr>
+        <tr><td><code>RECEIVE C INTO X ON CLOSED ...</code></td><td><code>x, ok := &lt;-c</code></td></tr>
+        <tr><td><code>SELECT WHEN RECEIVE A INTO X ... END-SELECT</code></td><td><code>select { case x = &lt;-a: ... }</code></td></tr>
+        <tr><td><code>01 WG WAIT-GROUP.</code></td><td><code>var wg sync.WaitGroup</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>When every routine is waiting and nothing can change, the program says <code>fatal error: all goroutines are asleep - deadlock!</code> and stops with return code 2, like Go.</p>
+  </div>
+</section>
+<section class="play" id="how">
+  <div class="wrap cols">
+    <div><h2>How it works</h2>
+      <p>GnuCOBOL's runtime isn't thread-safe, so there are no threads. Each program gets a small scheduler, written in COBOL. Code that can wait is cut into numbered paragraphs, and each routine remembers which one it is on.</p>
+      <p>Code that can't wait is left as you wrote it. The output is meant to be read.</p>
+      <p>A routine that loops without sending, receiving or <code>YIELD</code> keeps the others waiting. The <a href="https://github.com/cobolverse/cobolpp#limits">limits</a> are listed.</p></div>
+    <div><h2>Also in the box</h2>
+      <p>Tagged unions, where <code>MATCH</code> must cover every variant. f-strings: <code>F"worker {ID}"</code>. Modules with private names, interfaces checked at <code>CALL</code>, and generic copybooks.</p>
+      <div class="pane" style="height:auto"><pre>cargo install --git https://github.com/cobolverse/cobolpp
+cobolpp run prog.cobpp           # needs GnuCOBOL
+cobolpp prog.cobpp -o prog.cob   # only translate</pre></div></div>
+  </div>
+</section>
+</main>
+<footer class="end"><div class="wrap">
+  <p>Part of <a href="https://cobolverse.github.io/">cobolverse</a>, and built on <a href="https://cobolverse.github.io/cobfront/">cobfront</a>. <span class="dim">Built from <a data-commit></a>.</span></p>
+</div></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

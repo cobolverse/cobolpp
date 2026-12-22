@@ -1,0 +1,75 @@
+/* Layout and code styles shared by the cobolverse project sites (each repository
+   keeps its own copy). Colours and typefaces come from theme.css. */
+@font-face { font-family: "Plex Mono"; src: url(fonts/ibm-plex-mono-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Plex Mono"; src: url(fonts/ibm-plex-mono-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+:root {
+  --mono: "Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --body: system-ui, sans-serif; --display: var(--body);
+  --wide: 1180px; --r: 4px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1.0625rem/1.6 var(--body); }
+h1, h2, h3 { font-family: var(--display); line-height: 1.1; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(1.7rem, 3.6vw, 2.7rem); }
+h3 { font-size: 1.2rem; }
+h2 + .pane, h2 + table, h2 + .scroll { margin-top: 1.1rem; }
+p { margin: .8em 0; max-width: 66ch; }
+a { color: var(--link, var(--accent)); text-underline-offset: .18em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+code, pre, kbd { font-family: var(--mono); }
+p code, li code, td code { font-size: .88em; background: var(--tint); padding: .08em .35em; border-radius: 3px; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 9; background: var(--bg); padding: .5rem 1rem; }
+.wrap { width: min(var(--wide), 100% - 2.5rem); margin-inline: auto; }
+
+.top { display: flex; align-items: center; gap: .4rem 1.5rem; flex-wrap: wrap; padding-block: 1.1rem; }
+.top .name { font: 700 1.15rem var(--display); color: inherit; text-decoration: none; margin-right: auto; }
+.top a:not(.name) { color: inherit; font-size: .95rem; text-decoration: none; padding-block: .3rem; }
+.top a:not(.name):hover { text-decoration: underline; }
+
+section { padding-block: clamp(3rem, 7vw, 5.5rem); }
+.lead { font-size: clamp(1.1rem, 1.7vw, 1.3rem); line-height: 1.5; max-width: 56ch; }
+.dim { color: var(--dim); }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1.25rem, 3vw, 2.5rem); }
+.cols > * { min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: .6rem .8rem; align-items: center; }
+.btn { font: 600 1rem/1.2 var(--body); display: inline-block; cursor: pointer; text-decoration: none; padding: .7em 1.15em;
+  border: 2px solid var(--accent); border-radius: var(--r); background: transparent; color: var(--fg); }
+.btn.go { background: var(--accent); color: var(--on-accent); }
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.s { color: var(--fg); font-size: .9rem; padding: .45em .8em; border-width: 1px; border-color: var(--line); }
+.btn[aria-pressed="true"].s, .btn[aria-pressed="true"], .btn[aria-selected="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+select, input[type=text], input[type=number] { font: .95rem var(--mono); color: var(--fg); background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--r); padding: .5em .6em; max-width: 100%; }
+input[type=range] { accent-color: var(--accent); width: 100%; }
+
+/* A code pane: a title bar, then a pre. */
+.pane { background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-width: 0; display: flex; flex-direction: column; }
+.pane > header { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; font: .84rem var(--mono); padding: .5rem .9rem; border-bottom: 1px solid var(--line); }
+.pane > header .right { margin-left: auto; opacity: .75; }
+.pane pre { margin: 0; padding: .8rem .9rem; overflow: auto; font-size: .84rem; line-height: 1.55; tab-size: 8; flex: 1; }
+.k { color: var(--kw); font-weight: 700; } .s { color: var(--str); } .n { color: var(--num); } .c { color: var(--com); }
+
+/* An editor: a transparent textarea over the highlighted text. */
+.editor { position: relative; overflow: auto; flex: 1; }
+.editor .in { position: relative; min-width: 100%; width: max-content; min-height: 100%; }
+.editor pre, .editor textarea { margin: 0; padding: .8rem .9rem; font: .84rem/1.55 var(--mono); white-space: pre; letter-spacing: 0; tab-size: 8; }
+.editor pre { overflow: visible; min-height: 100%; }
+.editor textarea { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; background: transparent; color: transparent; caret-color: var(--code-fg); overflow: hidden; outline-offset: -3px; }
+.editor textarea::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.ln { display: block; min-height: 1.55em; }
+.pane .hit { background: var(--mark); }
+
+table { border-collapse: collapse; width: 100%; font-size: .97rem; }
+th, td { text-align: left; vertical-align: top; padding: .6rem .9rem .6rem 0; border-bottom: 1px solid var(--line); }
+.scroll { overflow-x: auto; }
+
+footer.end { border-top: 1px solid var(--line); padding-block: 2rem 3rem; font-size: .95rem; }
+footer.end p { max-width: none; }
+
+@media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .top a.opt { display: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
