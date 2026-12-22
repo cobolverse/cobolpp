@@ -1,0 +1,33 @@
+# Keeps this repository on the newest cobfront. Once a day, on demand, and when
+# cobfront says its main moved, it runs cobfront's bump action, which moves the
+# pin, runs cargo check, and opens or updates one pull request (branch
+# cobfront-bump). See cobfront's README, "Keeping them on the newest cobfront".
+name: cobfront bump
+
+on:
+  schedule:
+    - cron: '17 14 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [cobfront-updated]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: cobfront-bump
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      # GITHUB_TOKEN works, but a pull request it opens doesn't start CI; a
+      # COBFRONT_BUMP_TOKEN secret (a person's or a GitHub App's) does
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.COBFRONT_BUMP_TOKEN || github.token }}
+      - uses: cobolverse/cobfront/.github/actions/bump-dependent@main
+        with:
+          manifests: Cargo.toml
+          token: ${{ secrets.COBFRONT_BUMP_TOKEN || github.token }}
