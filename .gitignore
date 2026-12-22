@@ -1,2 +1,6 @@
 /target
 *.cob.tmp
+_site/
+__pycache__/
+site/wasm/target/
+node_modules/

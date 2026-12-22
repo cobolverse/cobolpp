@@ -1,0 +1,26 @@
+[package]
+name = "cobolpp-web"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "cobolpp for the browser: the page on GitHub Pages"
+license = "MIT"
+
+# Not part of the cobolpp package: built only by site/build.py.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+cobolpp = { path = "../.." }
+cobfront = { git = "https://github.com/cobolverse/cobfront", default-features = false }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,53 @@
+name: Pages
+
+# Builds https://cobolverse.github.io/cobolpp/.
+# The page runs the translator itself, compiled to WebAssembly, next to output from GnuCOBOL.
+# Pull requests build and check the page; main also deploys it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GnuCOBOL
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gnucobol3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build the site
+        run: python3 site/build.py --out _site
+      - name: Check the page in Chrome, at desktop and phone size
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1
+          node site/check.mjs _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
