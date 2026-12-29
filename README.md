@@ -379,6 +379,7 @@ each on why.
 `cargo test` translates every example and every program in `tests/programs`, compiles it with
 `cobc` when it is on PATH (with the CALLed programs a `.with` file lists), runs it and compares its output and return code with the `.out` next to
 it; compares what `cobolpp verify` says about `tests/verify` and `examples/strict` with their `.report` files when `z3` is on PATH;
+(which values it shows depends on the version of Z3, so those may differ);
 checks that every program in `tests/errors` is refused with the message in its `.err`; and checks
 that cobfront parses every translation without a diagnostic. `COBOLPP_BLESS=1 cargo test` rewrites
 the `.out` and `.report` files. `tools/fuzz-verify.py --seeds 1-200` compares verify with GnuCOBOL on
