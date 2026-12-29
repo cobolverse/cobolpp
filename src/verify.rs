@@ -1320,9 +1320,13 @@ impl<'a> Exec<'a> {
                 }
                 st.exact = false;
                 let mut out = vec![];
+                // ways that are merged have to exclude each other
+                let nothing = self.s.declare("end", "Bool");
+                let none = self.assume(&st, &nothing);
+                st = self.assume(&st, &smt::not(&nothing));
                 let end = match at_end {
-                    Some(b) => self.list(b, st.clone(), ex)?,
-                    None => st.clone(),
+                    Some(b) => self.list(b, none, ex)?,
+                    None => none,
                 };
                 out.push(end);
                 // some entry, inside the table
@@ -1335,6 +1339,7 @@ impl<'a> Exec<'a> {
                 for w in whens {
                     let c = self.cond(&mut st, &w.cond);
                     let a = self.assume(&st, &c);
+                    st = self.assume(&st, &smt::not(&c));
                     match &w.body {
                         Some(b) => out.push(self.list(b, a, ex)?),
                         None => return Err((pos, "NEXT SENTENCE isn't analysed; use CONTINUE".into())),
@@ -1430,7 +1435,9 @@ impl<'a> Exec<'a> {
                     all_fit = smt::and(&all_fit, &u);
                     if let Ty::Num(n) = self.m.items[i].ty.clone() {
                         let x = self.s.fresh("n", n.lo, n.hi);
-                        self.write(&mut st, i, &t.ident, V::Num(x, smt::yes()));
+                        // after a SIZE ERROR it keeps what it had, a number or not
+                        let had = if self.m.untrusted.contains(&i) { self.s.declare("had", "Bool") } else { smt::yes() };
+                        self.write(&mut st, i, &t.ident, V::Num(x, smt::or(&u, &had)));
                     } else {
                         self.havoc(&mut st, &t.ident);
                     }
@@ -1809,6 +1816,14 @@ impl<'a> Exec<'a> {
         let mut adds: HashMap<usize, Option<(i128, i128)>> = HashMap::new();
         let mut ones: Vec<usize> = vec![];
         let mut consts: Vec<(usize, i128)> = vec![];
+        // so are the limits that contracts talk about
+        for c in self.ins.contracts.values().flat_map(|c| c.requires.iter().chain(&c.ensures)) {
+            relations(&c.bad, &mut |id, _, e| {
+                if let (Some((i, scale)), Some(k)) = (self.scalar(id), strict::const_int(e)) {
+                    consts.extend(k.checked_mul(pow10(scale)).filter(|_| w.contains(&i)).map(|k| (i, k)));
+                }
+            });
+        }
         let mut found: Vec<(Statement, bool)> = vec![];
         let paras = self.paras;
         let mut seen = HashSet::new();
@@ -2317,7 +2332,7 @@ impl<'a> Exec<'a> {
             let start = self.first_value(i);
             let it = &self.m.items[i];
             // other types never have a known value: reading them says so by itself
-            let known = matches!(&it.ty, Ty::Num(n) if !n.index) || it.ty == Ty::Text;
+            let known = matches!(it.ty, Ty::Num(_) | Ty::Text);
             if known && !it.linkage && (start.is_none() || called) {
                 first.exact = false;
             }

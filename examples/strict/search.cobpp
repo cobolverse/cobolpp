@@ -1,0 +1,49 @@
+      *> Binary search with its proof: the subscript is always inside the
+      *> table, and the loop always ends.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SEARCHING IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 PRICES.
+          05 PRICE     PIC 9(4) OCCURS 500.
+       01 I            PIC 9(4).
+       01 WANTED       PIC 9(4).
+       01 LOW          PIC 9(4).
+       01 HIGH         PIC 9(4).
+       01 MIDDLE       PIC 9(4).
+       01 FOUND-AT     PIC 9(4).
+
+       PROCEDURE DIVISION.
+       MAIN.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 500
+               COMPUTE PRICE (I) = 3 * I
+           END-PERFORM
+           MOVE 1233 TO WANTED
+           PERFORM FIND
+           DISPLAY F"{WANTED} is at {FOUND-AT}"
+           MOVE 1234 TO WANTED
+           PERFORM FIND
+           DISPLAY F"{WANTED} is at {FOUND-AT}"
+           STOP RUN.
+
+       FIND.
+           ENSURES FOUND-AT <= 500
+           CHANGES LOW, HIGH, MIDDLE, FOUND-AT.
+           MOVE 0 TO FOUND-AT
+           MOVE 1 TO LOW
+           MOVE 501 TO HIGH
+      *>   what is left to look at: LOW up to, not including, HIGH
+           PERFORM UNTIL LOW >= HIGH OR FOUND-AT > 0
+               INVARIANT LOW >= 1 AND HIGH <= 501
+               DECREASES HIGH - LOW
+               COMPUTE MIDDLE = (LOW + HIGH) / 2
+               EVALUATE TRUE
+                   WHEN PRICE (MIDDLE) = WANTED
+                       MOVE MIDDLE TO FOUND-AT
+                       MOVE LOW TO HIGH
+                   WHEN PRICE (MIDDLE) < WANTED
+                       COMPUTE LOW = MIDDLE + 1
+                   WHEN OTHER
+                       MOVE MIDDLE TO HIGH
+               END-EVALUATE
+           END-PERFORM.

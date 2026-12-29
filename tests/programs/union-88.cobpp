@@ -1,0 +1,22 @@
+      *> A variant whose fields have level 88s still gets its full storage.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. UNION88.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 HAPPENING.
+          05 KIND PIC X.
+          05 BODY UNION TAGGED BY KIND.
+             10 SHORT-ONE WHEN "S".
+                15 A PIC X(6).
+             10 LONG-ONE WHEN "L".
+                15 STATE PIC X(8).
+                   88 ACTIVE VALUE "ACTIVE".
+                15 NOTE PIC X(4).
+       01 AFTER-IT PIC X(12) VALUE "UNTOUCHED".
+       PROCEDURE DIVISION.
+           SET BODY TO LONG-ONE
+           SET ACTIVE TO TRUE
+           MOVE "LAST" TO NOTE
+           DISPLAY FUNCTION LENGTH(HAPPENING) " " STATE " " NOTE
+           DISPLAY AFTER-IT
+           STOP RUN.

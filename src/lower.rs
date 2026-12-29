@@ -79,14 +79,16 @@ pub(crate) fn handlers_mut(s: &mut Stmt) -> Option<&mut Vec<Handler>> {
     }
 }
 
-/// cobfront prints no END-ADD for an ADD without phrases, so a `NOT ON SIZE ERROR` after it would
-/// become its own (cobolverse/cobfront#14). A CONTINUE between them keeps them apart.
+/// cobfront prints no END-ADD for an ADD without phrases, so a `NOT ON SIZE ERROR` or an END-ADD
+/// after it, meant for the ADD around it, would become its own (cobolverse/cobfront#14).
+/// A CONTINUE between them keeps them apart.
 fn close_phrases(v: &mut [Statement]) {
     for st in v {
         if let Some(hs) = handlers_mut(&mut st.stmt) {
-            let last = hs.len().saturating_sub(1);
-            for h in &mut hs[..last] {
-                let open = h.body.last_mut().and_then(|s| handlers_mut(&mut s.stmt).is_some().then_some(s.pos));
+            for h in hs {
+                let io = matches!(h.kind, HandlerKind::Exception);
+                let open = h.body.last_mut().filter(|s| io || !matches!(s.stmt, Stmt::Display { .. } | Stmt::Accept { .. }));
+                let open = open.and_then(|s| handlers_mut(&mut s.stmt).filter(|own| own.is_empty()).is_some().then_some(s.pos));
                 h.body.extend(open.map(|pos| stmt(pos, Stmt::Continue)));
             }
         }
@@ -342,7 +344,8 @@ pub(crate) fn size_of(it: &DataItem) -> u64 {
     if it.level == 88 || it.level == 66 {
         return 0;
     }
-    let one: u64 = if !it.children.is_empty() {
+    // level 88s have no storage: an item with only those is elementary
+    let one: u64 = if it.children.iter().any(|c| !matches!(c.level, 66 | 88)) {
         it.children
             .iter()
             .filter(|c| c.redefines.is_none())

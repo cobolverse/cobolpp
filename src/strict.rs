@@ -163,6 +163,12 @@ fn order_problem(s: &Stmt) -> Option<String> {
                 e => e,
             };
             for d in &done {
+                // T (1) and T (2) are two items; T (1) and T (I) may be one
+                let fixed = |i: &Ident| !i.subscripts.is_empty() && i.subscripts.iter().all(|s| matches!(s, Subscript::Expr { expr } if const_int(expr).is_some()));
+                let apart = fixed(d) && fixed(&t.ident) && printer::ident(d) != printer::ident(&t.ident);
+                if !once && d.name == t.ident.name && !apart {
+                    return Some(format!("{} is changed twice by this statement: write two statements", d.name));
+                }
                 if has(&pick(&t.ident), &d.name) || !once && has(&printer::expr(e), &d.name) {
                     return Some(format!("{} is changed by this statement and used again for {}: which value counts is unclear, so write two statements", d.name, printer::ident(&t.ident)));
                 }
@@ -344,7 +350,11 @@ impl<'a> Ins<'a> {
                     let mut c = Ident::simple(&format!("CPP-V-{}-{}", u, n), id.pos);
                     let depth = self.m.find(&Ident::simple(tag, id.pos)).map(|t| self.m.items[t].dims.len()).unwrap_or(0);
                     c.subscripts = id.subscripts.iter().take(depth).cloned().collect();
-                    let what = format!("{} belongs to {}, which {} isn't now", id.name, n, u);
+                    let what = if id.name == n {
+                        format!("{} isn't what {} holds now", n, u)
+                    } else {
+                        format!("{} belongs to {}, which {} isn't now", id.name, n, u)
+                    };
                     self.need(v, g, not(Cond::Name { ident: c }), "variant", what, vec![Ident::simple(tag, id.pos)]);
                 }
             }

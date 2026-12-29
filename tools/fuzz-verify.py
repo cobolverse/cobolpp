@@ -54,6 +54,7 @@ class Gen:
         self.vars, self.text, self.tables = [], [], []
         self.stdin = []
         self.paras = []
+        self.names = []
 
     def declare(self):
         r, out = self.r, []
@@ -66,11 +67,20 @@ class Gen:
             self.vars.append(v)
             val = "" if r.random() < (0.1 if self.focus else 0.3) else f" VALUE {self.lit(v)}"
             out.append(f"01 {v.name} PIC {pic} {usage}{val}.")
+            if r.random() < .25:
+                a, b = sorted([r.randint(0, 9), r.randint(0, 9)])
+                out.append(f"   88 L{i} VALUE {a} THRU {b}.")
+                self.names.append((f"L{i}", True))
         for i in range(2):
             n = r.randint(2, 6)
             v = Var(f"X{i}", f"X({n})", kind="text", digits=n)
             self.text.append(v)
             out.append(f"01 {v.name} PIC X({n})" + (f' VALUE "{self.word(n)}"' if r.random() < .6 else "") + ".")
+            if r.random() < .6:
+                a, b = self.word(n), self.word(n)
+                self.names.append((f"C{i}A", True))
+                out += [f'   88 C{i}A VALUE "{a}".', f'   88 C{i}B VALUE "{b}" SPACES.']
+                self.names.append((f"C{i}B", True))
         for i in range(r.randint(1, 2)):
             n, d = r.randint(2, 6), r.choice([2, 3])
             usage = r.choice(["", "COMP-3", "COMP"])
@@ -84,6 +94,12 @@ class Gen:
         if self.shared:
             out += ["01 R PIC 9(4).", "01 RX REDEFINES R.", "   05 RA PIC 9(2).", "   05 RB PIC 9(2)."]
             self.vars += [Var("R", "9(4)", "", 4), Var("RA", "9(2)", "", 2), Var("RB", "9(2)", "", 2)]
+        out += ["01 M.", "   05 ROW OCCURS 3 INDEXED BY RX1.", "      10 CELL PIC 9(2) OCCURS 2 VALUE 3.", "      10 TAG PIC X(2)."]
+        out += ["01 H.", "   05 GA2 PIC 9(3).", "   05 GX2 PIC X(2).", "   05 GB2 PIC S9(2)V9.", "01 TC PIC 99."]
+        out += ["01 K1.", "   05 KA PIC 9(3) VALUE 7.", "   05 KB PIC X(3) VALUE \"K\".", "01 K2.", "   05 KB PIC X(3).", "   05 KA PIC 9(4)."]
+        self.vars += [Var("TC", "99", "", 2), Var("GA2", "9(3)", "", 3)]
+        self.text.append(Var("GX2", "X(2)", kind="text", digits=2))
+        self.extra = ["CELL (1 2)", "CELL (RX1 1)", "CELL (3 1)", "KA IN K2", "KA IN K1"]
         out += ["01 E PIC -(4)9.9.", "01 SHOW PIC -(12)9.99."]
         return out
 
@@ -113,6 +129,8 @@ class Gen:
     def num(self):
         r = self.r
         x = r.random()
+        if x < .06:
+            return r.choice(self.extra)
         if x < .2:
             return self.sub(r.choice(self.tables))
         if x < .28 and self.loops:
@@ -146,6 +164,8 @@ class Gen:
         if x < .47:  # not ZERO: cobc 3.1.2 refuses `A IS ZERO AND ...`
             return f"{r.choice(self.vars).name} IS {r.choice(['NUMERIC', 'POSITIVE', 'NEGATIVE'])}"
         # cobfront doesn't read `AND (A + 1) NOT = 2` yet
+        if x < .55 and self.names:
+            return r.choice(self.names)[0]
         a = self.num() if r.random() < .8 else "0 + " + self.expr(1)
         b = self.lit(small=r.random() < .5) if r.random() < .6 else self.num()
         return f"{a} {r.choice(['<', '>', '=', '<=', '>=', 'NOT ='])} {b}"
@@ -163,7 +183,7 @@ class Gen:
     def mark(self):
         self.marks += 1
         k = self.marks
-        names = [v.name for v in self.vars] + [f"I{j}" for j in range(4)]
+        names = [v.name for v in self.vars] + [f"I{j}" for j in range(4)] + self.extra[:1] + self.extra[2:]
         out = [f"*>MARK {k}"]
         names = self.r.sample(names, 1 if self.focus else 3)
         if self.focus and self.last and self.last not in names:
@@ -190,6 +210,26 @@ class Gen:
             x = .4
         if x < .14:
             return self.mark()
+        if x < .19:
+            t = r.choice(self.text)
+            u = r.choice(self.text)
+            k = r.randint(1, 3)
+            return r.choice([
+                [f"MOVE {self.lit(small=True)} TO {r.choice(self.extra)}"],
+                [f"SET RX1 TO {r.randint(1, 3)}"],
+                ["IF RX1 < 3 SET RX1 UP BY 1 END-IF"],
+                ["SET RX1 TO 1", "SEARCH ROW"] + (["    AT END"] + self.ind(self.ind(self.block(1))) if r.random() < .7 else [])
+                + [f"    WHEN CELL (RX1 {r.randint(1, 2)}) = {r.choice([0, 3, 3, 5])}"] + self.ind(self.ind(self.block(1))) + ["END-SEARCH"],
+                ["MOVE G TO H"], ["MOVE H TO G"], ["MOVE CORRESPONDING K1 TO K2"],
+                [f'STRING "{self.word(1)}" {t.name} DELIMITED BY SIZE INTO {u.name}'] + (["    ON OVERFLOW"] + self.ind(self.ind(self.block(1))) if r.random() < .8 else []) + ["END-STRING"]
+                if t is not u else ["CONTINUE"],
+                [f"INSPECT {t.name} TALLYING TC FOR ALL \"A\""] if r.random() < .5 else [f"MOVE FUNCTION LENGTH({t.name}) TO N0"],
+                [f"EVALUATE {self.num()} ALSO TRUE", f"    WHEN {r.randint(0, 4)} ALSO {self.cond(2)}"] + self.ind(self.ind(self.block(1)))
+                + ["    WHEN ANY ALSO " + self.cond(2)] + self.ind(self.ind(self.block(1))) + ["END-EVALUATE"],
+                [f"MOVE {t.name} (1:1) TO {u.name}"], [f"INITIALIZE M"], ["MOVE G TO TAB0"],
+                [f"MOVE ROW ({k}) TO ROW ({r.randint(1, 3)})"],
+                [f"COMPUTE N0 = FUNCTION {r.choice(['MAX', 'MIN', 'MOD'])}({self.num()} {r.randint(1, 9)})", "    ON SIZE ERROR", "        CONTINUE", "END-COMPUTE"],
+            ])
         if x < .24:
             if r.random() < self.care:
                 a, b = r.choice(self.vars), r.choice(self.vars)
@@ -201,6 +241,8 @@ class Gen:
             return [f"MOVE {self.lit(small=True) if r.random() < .5 else self.num()} TO {self.target()}"]
         if x < .29:
             t = r.choice(self.text)
+            if self.names and r.random() < .4:
+                return [f"SET {r.choice(self.names)[0]} TO TRUE"]
             return [r.choice([
                 f'MOVE "{self.word(t.digits)}" TO {t.name}', f"MOVE {r.choice(self.text).name} TO {t.name}",
                 f"MOVE SPACES TO {t.name}", f'MOVE "{self.word(1)}" TO {t.name} (1:1)', f"MOVE {self.num()} TO E",
@@ -314,6 +356,8 @@ class Gen:
             self.paras.append(name)
         self.inpara = False
         main = self.block(r.randint(3, 8)) if not self.focus else [x for _ in range(r.randint(2, 5)) for x in self.stmt() + self.mark()]
+        if r.random() < .3:
+            main += [f"IF {self.cond(1)} GO TO SKIP-TO END-IF"] + self.block(2) + [".", ("A", "SKIP-TO.")]
         code = main + self.mark() + ["STOP RUN."]
         for n, b in bodies:
             code.append(("A", n + "."))
@@ -405,7 +449,7 @@ def one(seed, keep, effort, asserts):
             b = run([exe2], input=stdin, t=5)
             if b is None or (a.returncode, a.stdout, a.stderr) != (b.returncode, b.stdout, b.stderr):
                 problems.append("without the proved checks the program does something else")
-        seen = re.findall(r"^#(\d+) (\S+) (.*)$", a.stdout, re.M)
+        seen = re.findall(r"^#(\d+) ([A-Z0-9]+(?: IN \w+| \(\d(?: \d)?\))?) (.*)$", a.stdout, re.M)
         rnd = random.Random(seed)
         rnd.shuffle(seen)
         # what was just computed is the most interesting

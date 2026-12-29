@@ -1,0 +1,37 @@
+      *> Moving money between accounts. cobolpp verify proves every check
+      *> here, so the COBOL it writes with --leave-out has none left:
+      *> no transfer overdraws an account, none makes or loses a cent.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. TRANSFER IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 CHECKING     PIC 9(7)V99 VALUE 1200.00.
+       01 SAVINGS      PIC 9(7)V99 VALUE 300.50.
+       01 AMOUNT       PIC 9(5)V99.
+       01 OUTCOME      PIC X.
+          88 DONE      VALUE "D".
+          88 REFUSED   VALUE "R".
+
+       PROCEDURE DIVISION.
+       MAIN.
+           MOVE 250.25 TO AMOUNT
+           PERFORM MOVE-MONEY
+           PERFORM SHOW
+           MOVE 99999.99 TO AMOUNT
+           PERFORM MOVE-MONEY
+           PERFORM SHOW
+           STOP RUN.
+
+       MOVE-MONEY.
+           ENSURES CHECKING + SAVINGS = OLD CHECKING + OLD SAVINGS
+           ENSURES REFUSED OR CHECKING = OLD CHECKING - AMOUNT
+           CHANGES CHECKING, SAVINGS, OUTCOME.
+           SET REFUSED TO TRUE
+           IF AMOUNT <= CHECKING AND SAVINGS + AMOUNT <= 9999999.99
+               SUBTRACT AMOUNT FROM CHECKING
+               ADD AMOUNT TO SAVINGS
+               SET DONE TO TRUE
+           END-IF.
+
+       SHOW.
+           DISPLAY F"{OUTCOME} {CHECKING} {SAVINGS}".

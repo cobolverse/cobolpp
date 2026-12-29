@@ -65,9 +65,10 @@ fn report(v: &cobolpp::Verified, as_json: bool, verbose: bool) -> bool {
         );
         return all;
     }
-    for (c, k, name, extra) in &rows {
+    for (c, k, _, extra) in &rows {
         if verbose || matches!(k, 1 | 2) {
-            println!("{}:{}: {}: {}{}{}", c.file, c.check.pos.line, name, c.check.what, if extra.is_empty() { "" } else { "\n    " }, extra);
+            let said = ["ruled out", "happens", "not ruled out", "never reached"][*k];
+            println!("{}:{}: {}: {}{}{}", c.file, c.check.pos.line, said, c.check.what, if extra.is_empty() { "" } else { "\n    " }, extra);
         }
     }
     for x in &v.notes {
