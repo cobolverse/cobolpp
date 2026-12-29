@@ -52,7 +52,7 @@ fn report(v: &cobolpp::Verified, as_json: bool, verbose: bool) -> bool {
             .map(|(c, _, name, extra)| {
                 format!(
                     "    {{\"file\": {}, \"line\": {}, \"column\": {}, \"kind\": {}, \"check\": {}, \"result\": {}, \"when\": {}}}",
-                    json(&c.file), c.check.pos.line, c.check.pos.col, json(&format!("{:?}", c.check.kind).to_lowercase()),
+                    json(&c.file), c.check.pos.line, c.check.pos.col, json(c.check.kind),
                     json(&c.check.what), json(name), json(extra)
                 )
             })

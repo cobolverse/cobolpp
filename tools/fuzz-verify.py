@@ -40,10 +40,16 @@ class Gen:
         self.inputs = self.r.random() < 0.6
         # how often a statement that may fail gets something to stop it
         self.care = self.r.choice([0, .5, .8, .95])
+        # short programs that look at their data after every statement
+        self.focus = self.r.random() < .5
+        if self.focus:
+            self.care = 1
         self.shared = self.r.random() < .5
-        self.deep = self.r.choice([1, 1, 2, 2, 3])
+        self.deep = 1 if self.focus else self.r.choice([1, 1, 2, 2, 3])
         self.depth = 0
         self.marks = 0
+        self.last = None
+        self.budget = self.r.choice([15, 25, 40])
         self.loops = 0
         self.vars, self.text, self.tables = [], [], []
         self.stdin = []
@@ -58,7 +64,7 @@ class Gen:
             pic = ("S" if sign else "") + f"9({d - s})" + (f"V9({s})" if s else "")
             v = Var(f"N{i}", pic, usage, d, s, sign)
             self.vars.append(v)
-            val = "" if r.random() < 0.3 else f" VALUE {self.lit(v)}"
+            val = "" if r.random() < (0.1 if self.focus else 0.3) else f" VALUE {self.lit(v)}"
             out.append(f"01 {v.name} PIC {pic} {usage}{val}.")
         for i in range(2):
             n = r.randint(2, 6)
@@ -78,7 +84,7 @@ class Gen:
         if self.shared:
             out += ["01 R PIC 9(4).", "01 RX REDEFINES R.", "   05 RA PIC 9(2).", "   05 RB PIC 9(2)."]
             self.vars += [Var("R", "9(4)", "", 4), Var("RA", "9(2)", "", 2), Var("RB", "9(2)", "", 2)]
-        out += ["01 E PIC -(4)9.9."]
+        out += ["01 E PIC -(4)9.9.", "01 SHOW PIC -(12)9.99."]
         return out
 
     def word(self, n):
@@ -89,7 +95,7 @@ class Gen:
         d = min(v.digits - v.scale, 3) if v else 2
         n = r.randint(0, 10 ** r.randint(1, max(1, d)) - 1) if not small else r.randint(0, 9)
         s = str(n)
-        if v and v.scale and r.random() < .4:
+        if v and v.scale and r.random() < .7:
             s += "." + str(r.randint(1, 9))
         if v and v.signed and r.random() < .3 and n:
             s = "-" + s
@@ -159,7 +165,17 @@ class Gen:
         k = self.marks
         names = [v.name for v in self.vars] + [f"I{j}" for j in range(4)]
         out = [f"*>MARK {k}"]
-        out += [f'DISPLAY "#{k} {n} " {n}' for n in self.r.sample(names, 3)]
+        names = self.r.sample(names, 1 if self.focus else 3)
+        if self.focus and self.last and self.last not in names:
+            names.append(self.last)
+        out.append(f"*>LAST {self.last}")
+        self.last = None
+        for n in names:
+            v = next((v for v in self.vars if v.name == n), None)
+            if v and v.usage == "COMP-5" and v.scale:  # DISPLAY would leave out its point
+                out += [f"MOVE {n} TO SHOW", f'DISPLAY "#{k} {n} " SHOW']
+            else:
+                out.append(f'DISPLAY "#{k} {n} " {n}')
         t = self.r.choice(self.text).name
         out.append(f'DISPLAY "#{k} {t} [" {t} "]"')
         return out
@@ -167,6 +183,11 @@ class Gen:
     def stmt(self):
         r = self.r
         x = r.random()
+        self.budget -= 1
+        if self.budget < 0:
+            return [f"MOVE {self.lit(small=True)} TO {r.choice(self.vars).name}"]
+        if self.focus and self.depth == 0 and r.random() < .5:
+            x = .4
         if x < .14:
             return self.mark()
         if x < .24:
@@ -190,7 +211,7 @@ class Gen:
             tail = []
             verb = r.choice(["ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "COMPUTE", "COMPUTE", "COMPUTE"])
             t, a, b = self.target(), self.num(), r.choice([self.num(), self.lit(small=True)])
-            rd = " ROUNDED" if r.random() < .3 else ""
+            rd = " ROUNDED" if r.random() < (.6 if self.focus else .3) else ""
             two = f" {self.target()}" if r.random() < .15 else ""
             s = {
                 "ADD": [f"ADD {b} TO {t}{rd}{two}", f"ADD {a} {b} GIVING {t}{rd}{two}"],
@@ -198,11 +219,14 @@ class Gen:
                 "MULTIPLY": [f"MULTIPLY {b} BY {t}{rd}", f"MULTIPLY {b} BY {a} GIVING {t}{rd}"],
                 "DIVIDE": [f"DIVIDE {b} INTO {t}{rd}", f"DIVIDE {a} BY {b} GIVING {t}{rd}",
                            f"DIVIDE {a} BY {r.randint(2, 9)} GIVING N1 REMAINDER N2"],
-                "COMPUTE": [f"COMPUTE {t}{rd} = {self.expr()}"],
+                "COMPUTE": [f"COMPUTE {t}{rd} = {a} {r.choice(['/ 3', '/ 7', '/ 0.4', '* 0.5', '* 0.37', '/ ' + self.num()])}",
+                            f"COMPUTE {t}{rd} = {self.expr()}"],
             }
             line = r.choice(s[verb])
+            if "(" not in t and t in line:
+                self.last = t
             if size < max(.25, self.care):
-                tail = ["    ON SIZE ERROR"] + self.ind(self.ind(self.block(1)))
+                tail = ["    ON SIZE ERROR"] + self.ind(self.ind(["CONTINUE"] if self.focus else self.block(1)))
                 if r.random() < .4:
                     tail += ["    NOT ON SIZE ERROR"] + self.ind(self.ind(self.block(1)))
                 tail += [f"END-{verb}"]
@@ -235,8 +259,8 @@ class Gen:
                 self.loops += 1
                 k = r.random()
                 body = self.block(r.randint(1, 3))
-                if r.random() < .25:
-                    body.insert(r.randint(0, 0), f"IF {self.cond(2)} {r.choice(['EXIT PERFORM', 'EXIT PERFORM CYCLE'])} END-IF")
+                if r.random() < (.6 if self.focus else .25):
+                    body.insert(0, f"IF {self.cond(2)} {r.choice(['EXIT PERFORM', 'EXIT PERFORM CYCLE'])} END-IF")
                 if r.random() < .15:
                     body = [f"INVARIANT {self.cond(2)}"] + body
                 self.loops -= 1
@@ -289,7 +313,7 @@ class Gen:
             bodies.append((name, b))
             self.paras.append(name)
         self.inpara = False
-        main = self.block(r.randint(3, 8))
+        main = self.block(r.randint(3, 8)) if not self.focus else [x for _ in range(r.randint(2, 5)) for x in self.stmt() + self.mark()]
         code = main + self.mark() + ["STOP RUN."]
         for n, b in bodies:
             code.append(("A", n + "."))
@@ -303,7 +327,7 @@ class Gen:
 
 def run(cmd, **kw):
     try:
-        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, errors="replace", timeout=kw.pop("t", 20), **kw)
+        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, errors="replace", timeout=kw.pop("t", 8), **kw)
     except subprocess.TimeoutExpired:
         return None
 
@@ -384,6 +408,8 @@ def one(seed, keep, effort, asserts):
         seen = re.findall(r"^#(\d+) (\S+) (.*)$", a.stdout, re.M)
         rnd = random.Random(seed)
         rnd.shuffle(seen)
+        # what was just computed is the most interesting
+        seen.sort(key=lambda x: f"*>LAST {x[1]}" not in lines[next(i for i, l in enumerate(lines) if l.strip() == f"*>MARK {x[0]}") + 1])
         done = 0
         for k, name, val in seen:
             x = literal(val)
@@ -395,8 +421,11 @@ def one(seed, keep, effort, asserts):
             g, w = verify(d, f"a{done}", alt, effort)
             if not isinstance(w, dict) or w["stopped"]:
                 continue
-            for c in w["checks"]:
-                if c["line"] == at + 1 and c["kind"] == "assert" and c["result"] in ("proved", "never reached"):
+            mine = [c for c in w["checks"] if c["line"] == at + 1 and c["kind"] == "assert"]
+            if len(mine) != 1:
+                problems.append(f"a{done}.cobpp: the report doesn't have the ASSERT on line {at + 1}")
+            for c in mine:
+                if c["result"] in ("proved", "never reached"):
                     problems.append(f"{c['result']}: line {at + 1}: {name} is never {x}, but it was (a{done}.cobpp)")
     return seed, "wrong" if problems else "ok", problems, stats
 

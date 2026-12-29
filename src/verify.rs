@@ -1131,8 +1131,10 @@ impl<'a> Exec<'a> {
                 let c = self.cond(&mut st, cond);
                 let (a, b) = (self.assume(&st, &c), self.assume(&st, &smt::not(&c)));
                 if let Branch::Statements { body } = then {
-                    if body.len() == 1 && marker(&body[0].stmt).map(|m| m.0 == "FAIL").unwrap_or(false) {
+                    if let (1, Some(("FAIL", n))) = (body.len(), marker(&body[0].stmt).as_ref().map(|(k, n)| (k.as_str(), n))) {
                         self.show_from(cond);
+                        self.must_not(n.parse().unwrap(), &st, &c);
+                        return Ok(b);
                     }
                 }
                 let a = if a.dead() { a } else { self.branch(then, a, ex, pos)? };
@@ -2258,7 +2260,7 @@ impl<'a> Exec<'a> {
 /// Prove what can be proved. `effort`: how long to try each question, in millions of solver steps.
 pub fn verify(prog: &Program, m: &Model, ins: &Instrumented, effort: u64) -> Result<Report, String> {
     let mut s = Solver::start(effort)?;
-    s.send("(declare-fun len (Int) Int)");
+    s.send("(declare-fun len (Int) Int)\n(assert (= (len 0) 0))");
     let empty = vec![];
     let paras = prog.procedure.as_ref().map(paragraphs).unwrap_or_default();
     let mut e = Exec {
