@@ -1,0 +1,5 @@
+tests/verify/input.cobpp:11: can happen: A PIC 9(3) doesn't hold a number
+tests/verify/input.cobpp:11: ruled out: B PIC 9(4) can't hold the result
+tests/verify/input.cobpp:16: ruled out: A PIC 9(3) doesn't hold a number
+tests/verify/input.cobpp:16: ruled out: B PIC 9(4) can't hold the result
+4 checks: 3 proved, 1 fail, 0 not proved, 0 never reached

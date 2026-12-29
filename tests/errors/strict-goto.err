@@ -1,0 +1,2 @@
+CHECK-IT has ENSURES, so it can't leave by GO TO
+INVARIANT goes at the start of a PERFORM loop's body

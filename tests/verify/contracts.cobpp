@@ -1,0 +1,21 @@
+      *> A caller that breaks REQUIRES, and an ENSURES that isn't true.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CONTRACTS IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(4).
+       01 B PIC 9(4).
+       PROCEDURE DIVISION.
+       MAIN.
+           MOVE 10 TO A
+           PERFORM HALVE
+           ASSERT A = 5
+           MOVE 7 TO A
+           PERFORM HALVE
+           STOP RUN.
+       HALVE.
+           REQUIRES A < 1000 AND A <> 7
+           ENSURES A <= OLD A
+           ENSURES 2 * A = OLD A
+           CHANGES A.
+           DIVIDE 2 INTO A.

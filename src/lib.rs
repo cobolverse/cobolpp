@@ -173,6 +173,43 @@ impl Verified {
         let p = |c: &Checked| c.verdict == verify::Verdict::Proved;
         self.checks.iter().enumerate().filter(|(_, c)| p(c)).map(|(i, _)| i).collect()
     }
+
+    pub fn all_proved(&self) -> bool {
+        use verify::Verdict::*;
+        self.stopped.is_none() && self.checks.iter().all(|c| matches!(c.verdict, Proved | Unreached))
+    }
+
+    /// The report for people. `all`: also what was proved.
+    pub fn report(&self, all: bool) -> String {
+        use verify::Verdict::*;
+        let mut out = String::new();
+        let mut n = [0; 4];
+        for c in &self.checks {
+            let (k, said, when) = match &c.verdict {
+                Proved => (0, "ruled out", ""),
+                Fails(w) => (1, "can happen", w.as_str()),
+                Open(w) => (2, "not ruled out", w.as_str()),
+                Unreached => (3, "never reached", ""),
+            };
+            n[k] += 1;
+            if all || matches!(k, 1 | 2) {
+                out += &format!("{}:{}: {}: {}\n", c.file, c.check.pos.line, said, c.check.what);
+                if !when.is_empty() {
+                    out += &format!("    {}\n", when);
+                }
+            }
+        }
+        for x in &self.notes {
+            out += &format!("{}\n", x);
+        }
+        if let Some(s) = &self.stopped {
+            out += &format!("{}\nnothing counts as proved, because the rest of the program was not analysed\n", s);
+        }
+        out + &format!(
+            "{} checks: {} proved, {} fail, {} not proved, {} never reached ({}, {} questions)\n",
+            self.checks.len(), n[0], n[1], n[2], n[3], self.solver, self.queries
+        )
+    }
 }
 
 /// Try to prove every check of a program. `effort`: millions of solver steps a question.

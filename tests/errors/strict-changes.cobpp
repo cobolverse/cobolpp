@@ -1,0 +1,17 @@
+      *> CHANGES leaves out an item the paragraph writes through another one.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BAD IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3) VALUE 1.
+       01 B PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+       MAIN.
+           PERFORM ONE-MORE
+           STOP RUN.
+       ONE-MORE.
+           CHANGES A.
+           ADD 1 TO A
+           PERFORM DEEPER.
+       DEEPER.
+           ADD 1 TO B.

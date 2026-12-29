@@ -1,0 +1,5 @@
+tests/verify/level-88.cobpp:14: ruled out: ASSERT STATE = "C" AND CLOSED AND NOT OPENED doesn't hold
+tests/verify/level-88.cobpp:15: ruled out: ASSERT IN-RANGE doesn't hold
+tests/verify/level-88.cobpp:16: ruled out: N PIC 9(2) can't hold the result
+tests/verify/level-88.cobpp:17: ruled out: ASSERT NOT IN-RANGE doesn't hold
+4 checks: 4 proved, 0 fail, 0 not proved, 0 never reached

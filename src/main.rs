@@ -37,19 +37,19 @@ fn report(v: &cobolpp::Verified, as_json: bool, verbose: bool) -> bool {
     let mut rows = vec![];
     for c in &v.checks {
         let (k, name, extra) = match &c.verdict {
-            Proved => (0, "proved", String::new()),
-            Fails(s) => (1, "fails", s.clone()),
-            Open(s) => (2, "not proved", s.clone()),
-            Unreached => (3, "never reached", String::new()),
+            Proved => (0, "proved", ""),
+            Fails(s) => (1, "fails", s.as_str()),
+            Open(s) => (2, "not proved", s.as_str()),
+            Unreached => (3, "never reached", ""),
         };
         n[k] += 1;
-        rows.push((c, k, name, extra));
+        rows.push((c, name, extra));
     }
-    let all = n[1] == 0 && n[2] == 0 && v.stopped.is_none();
+    let all = v.all_proved();
     if as_json {
         let list: Vec<String> = rows
             .iter()
-            .map(|(c, _, name, extra)| {
+            .map(|(c, name, extra)| {
                 format!(
                     "    {{\"file\": {}, \"line\": {}, \"column\": {}, \"kind\": {}, \"check\": {}, \"result\": {}, \"when\": {}}}",
                     json(&c.file), c.check.pos.line, c.check.pos.col, json(c.check.kind),
@@ -65,22 +65,7 @@ fn report(v: &cobolpp::Verified, as_json: bool, verbose: bool) -> bool {
         );
         return all;
     }
-    for (c, k, _, extra) in &rows {
-        if verbose || matches!(k, 1 | 2) {
-            let said = ["ruled out", "happens", "not ruled out", "never reached"][*k];
-            println!("{}:{}: {}: {}{}{}", c.file, c.check.pos.line, said, c.check.what, if extra.is_empty() { "" } else { "\n    " }, extra);
-        }
-    }
-    for x in &v.notes {
-        println!("{}", x);
-    }
-    if let Some(s) = &v.stopped {
-        println!("{}\nnothing counts as proved, because the rest of the program was not analysed", s);
-    }
-    println!(
-        "{} checks: {} proved, {} fail, {} not proved, {} never reached ({}, {} questions)",
-        rows.len(), n[0], n[1], n[2], n[3], v.solver, v.queries
-    );
+    print!("{}", v.report(verbose));
     all
 }
 

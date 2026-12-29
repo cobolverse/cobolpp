@@ -876,11 +876,15 @@ impl<'a> Exec<'a> {
         let mut st = st.clone();
         let mut names = vec![];
         let mut terms = vec![];
-        if &*b != "false" {
+        // the value of something that isn't a number says nothing
+        if &*b != "false" && self.ins.checks[check].kind != "number" {
             for id in self.shown.clone() {
                 let Some(i) = self.m.find(&id) else { continue };
-                let name = printer::ident(&id);
-                if name.contains("CPP-") && !name.contains("CPP-OLD") || names.iter().any(|(n, _)| *n == name) {
+                let name = match self.ins.contracts.values().flat_map(|c| &c.olds).find(|o| o.0.name == id.name) {
+                    Some((_, x)) => format!("OLD {}", printer::ident(x)),
+                    None => printer::ident(&id),
+                };
+                if name.contains("CPP-") || names.iter().any(|(n, _)| *n == name) {
                     continue;
                 }
                 match self.read(&mut st, i, &id) {
@@ -1813,7 +1817,7 @@ impl<'a> Exec<'a> {
             }
         }
         // what the body adds to each item, and the numbers it compares with
-        let mut adds: HashMap<usize, Option<(i128, i128)>> = HashMap::new();
+        let mut adds: HashMap<usize, Option<[i128; 4]>> = HashMap::new();
         let mut ones: Vec<usize> = vec![];
         let mut consts: Vec<(usize, i128)> = vec![];
         // so are the limits that contracts talk about
@@ -1878,8 +1882,11 @@ impl<'a> Exec<'a> {
                 if bounds == Some((1, 1)) && scale == 0 {
                     ones.push(i);
                 }
-                let e = adds.entry(i).or_insert(Some((0, 0)));
-                *e = e.zip(bounds).and_then(|((a, b), (c, d))| Some((a.checked_add(c.min(0))?, b.checked_add(d.max(0))?)));
+                let e = adds.entry(i).or_insert(Some([0; 4]));
+                // when any of them may be skipped, and when all of them always run
+                *e = e.zip(bounds).and_then(|([a, b, x, y], (c, d))| {
+                    Some([a.checked_add(c.min(0))?, b.checked_add(d.max(0))?, x.checked_add(c)?, y.checked_add(d)?])
+                });
             }
         }
         consts.sort();
@@ -1943,8 +1950,11 @@ impl<'a> Exec<'a> {
         if !matches!(rounds, Rounds::None) {
             let mut v: Vec<_> = adds.into_iter().filter_map(|(i, b)| Some((i, b?))).collect();
             v.sort();
-            for (i, (lo, hi)) in v {
+            for (i, [lo, hi, x, y]) in v {
                 if let Some(t) = now(i).filter(|_| !matches!(rounds, Rounds::Item(j, _) if i == j)) {
+                    if (x, y) != (lo, hi) {
+                        g.push(Guess::Rate(i, t.clone(), x, y));
+                    }
                     g.push(Guess::Rate(i, t, lo, hi));
                 }
             }
@@ -1959,6 +1969,18 @@ impl<'a> Exec<'a> {
     }
 
     fn holds(&mut self, st: &mut St, g: &Guess, l: &LoopSpec, rounds: &Rounds, hidden: &T) -> B {
+        let about: &[usize] = match g {
+            Guess::AtLeast(i, _) | Guess::AtMost(i, _) | Guess::Rate(i, ..) | Guess::Limit(i, ..) => &[*i],
+            Guess::Together(a, _, b, _) => &[*a, *b],
+            _ => &[],
+        };
+        let count = match rounds {
+            Rounds::Item(c, _) => Some(c),
+            _ => None,
+        };
+        if about.iter().chain(count).any(|&i| !matches!(st.v[i], V::Num(..))) {
+            return smt::no();
+        }
         let val = |st: &St, i: usize| match &st.v[i] {
             V::Num(t, _) => t.clone(),
             _ => unreachable!("a guess about something that isn't a number"),
@@ -2224,7 +2246,11 @@ impl<'a> Exec<'a> {
         let mut tries = 0;
         while !good.is_empty() {
             tries += 1;
-            if tries > 8 {
+            if tries == 6 {
+                // limits that fall one by one; what ties items together matters more
+                good.retain(|g| !matches!(g, Guess::AtLeast(..) | Guess::AtMost(..)));
+            }
+            if tries > 16 {
                 good.clear();
                 break;
             }
@@ -2332,7 +2358,8 @@ impl<'a> Exec<'a> {
             let start = self.first_value(i);
             let it = &self.m.items[i];
             // other types never have a known value: reading them says so by itself
-            let known = matches!(it.ty, Ty::Num(_) | Ty::Text);
+            let index = matches!(&it.ty, Ty::Num(n) if n.index);
+            let known = matches!(it.ty, Ty::Num(_) | Ty::Text) && !index;
             if known && !it.linkage && (start.is_none() || called) {
                 first.exact = false;
             }
@@ -2340,6 +2367,8 @@ impl<'a> Exec<'a> {
             self.set(&mut any, i, if fixed { start.clone().unwrap() } else { v.clone() });
             self.set(&mut first, i, match start {
                 Some(s) if fixed || !called => s,
+                // compilers differ in where an index starts
+                None if index && !called => V::Unknown,
                 _ => v,
             });
         }

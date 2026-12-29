@@ -1,0 +1,8 @@
+tests/verify/contracts.cobpp:12: ruled out: ASSERT A = 5 doesn't hold
+tests/verify/contracts.cobpp:17: not ruled out: HALVE: REQUIRES A < 1000 AND A <> 7 doesn't hold
+    A = 7
+tests/verify/contracts.cobpp:18: ruled out: HALVE: ENSURES A <= OLD A doesn't hold
+tests/verify/contracts.cobpp:19: not ruled out: HALVE: ENSURES 2 * A = OLD A doesn't hold
+    A = 1, OLD A = 3, whenever HALVE is performed
+tests/verify/contracts.cobpp:21: ruled out: A PIC 9(4) can't hold the result
+5 checks: 3 proved, 0 fail, 2 not proved, 0 never reached

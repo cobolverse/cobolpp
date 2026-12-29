@@ -36,6 +36,7 @@ const DIRS: &[&str] = &[
     "examples",
     "examples/generics",
     "examples/interfaces",
+    "examples/strict",
     "tests/programs",
 ];
 
@@ -49,9 +50,14 @@ fn have_cobc() -> bool {
 
 /// stdout, then stderr and the exit code when there are any.
 pub fn run(p: &Path) -> String {
+    run_with(p, &options(p))
+}
+
+fn run_with(p: &Path, o: &cobolpp::Options) -> String {
     let dir = std::env::temp_dir().join(format!(
-        "cobolpp-test-{}-{}",
+        "cobolpp-test-{}-{:?}-{}",
         std::process::id(),
+        std::thread::current().id(),
         p.file_stem().unwrap().to_string_lossy()
     ));
     std::fs::create_dir_all(&dir).unwrap();
@@ -62,7 +68,8 @@ pub fn run(p: &Path) -> String {
     }
     let mut cobs = vec![];
     for f in &sources {
-        let cob = cobolpp::translate_file(f, &options(f))
+        let others = options(f);
+        let cob = cobolpp::translate_file(f, if f == p { o } else { &others })
             .unwrap_or_else(|e| panic!("{}: {:?}", f.display(), e));
         let src = dir.join(format!("{}.cob", f.file_stem().unwrap().to_string_lossy()));
         std::fs::write(&src, &cob).unwrap();
@@ -82,7 +89,7 @@ pub fn run(p: &Path) -> String {
         p.display(),
         String::from_utf8_lossy(&c.stderr)
     );
-    let r = Command::new(&exe).output().unwrap();
+    let r = Command::new(&exe).stdin(std::process::Stdio::null()).output().unwrap();
     let mut s = String::from_utf8_lossy(&r.stdout).to_string();
     if !r.stderr.is_empty() {
         s.push_str("--- stderr\n");
@@ -122,6 +129,37 @@ fn programs_run() {
         }
     }
     assert!(n >= 12, "only {} programs have .out files", n);
+}
+
+/// Every `.cobpp` under tests/verify/ and examples/strict/ has the report of
+/// `cobolpp verify -v` in its `.report`, and is run too: with the checks that
+/// weren't proved it does what it does with all of them.
+#[test]
+fn verify_reports() {
+    if Command::new("z3").arg("--version").output().is_err() {
+        assert!(std::env::var("CI").is_err(), "CI needs z3");
+        eprintln!("skipped: no z3");
+        return;
+    }
+    for p in files("tests/verify").into_iter().chain(files("examples/strict")) {
+        let v = cobolpp::verify_file(&p, &options(&p), 10).unwrap_or_else(|e| panic!("{}: {:?}", p.display(), e));
+        let got = v.report(true);
+        // the solver's version and how much it was asked may change
+        let got = format!("{}\n", got[..got.rfind(" (").unwrap()].trim_end());
+        let out = p.with_extension("report");
+        if std::env::var("COBOLPP_BLESS").is_ok() {
+            std::fs::write(&out, &got).unwrap();
+        } else {
+            assert_eq!(got, std::fs::read_to_string(&out).unwrap_or_default(), "{}", p.display());
+        }
+        if have_cobc() {
+            let mut o = options(&p);
+            o.lower.strict = true;
+            let all = run_with(&p, &o);
+            o.lower.proved = v.proved();
+            assert_eq!(all, run_with(&p, &o), "{} without its proved checks", p.display());
+        }
+    }
 }
 
 #[test]

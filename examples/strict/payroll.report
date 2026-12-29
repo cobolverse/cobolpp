@@ -1,0 +1,6 @@
+examples/strict/payroll.cobpp:19: ruled out: subscript N of HOURS is outside 1 to 40
+examples/strict/payroll.cobpp:19: ruled out: PAY PIC 9(6)V99 can't hold the result
+examples/strict/payroll.cobpp:20: not ruled out: TOTAL PIC 9(5)V99 can't hold the result
+    TOTAL = 95920.00, PAY = 4080.00
+examples/strict/payroll.cobpp:18: ruled out: N PIC 99 can't hold its next value in this PERFORM VARYING
+4 checks: 3 proved, 0 fail, 1 not proved, 0 never reached

@@ -1,0 +1,6 @@
+examples/strict/transfer.cobpp:26: ruled out: MOVE-MONEY: ENSURES CHECKING + SAVINGS = OLD CHECKING + OLD SAVINGS doesn't hold
+examples/strict/transfer.cobpp:27: ruled out: MOVE-MONEY: ENSURES REFUSED OR CHECKING = OLD CHECKING - AMOUNT doesn't hold
+examples/strict/transfer.cobpp:31: ruled out: CHECKING PIC 9(7)V99 has no sign, and the value is negative
+examples/strict/transfer.cobpp:31: ruled out: CHECKING PIC 9(7)V99 can't hold the result
+examples/strict/transfer.cobpp:32: ruled out: SAVINGS PIC 9(7)V99 can't hold the result
+5 checks: 5 proved, 0 fail, 0 not proved, 0 never reached

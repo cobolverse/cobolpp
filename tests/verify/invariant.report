@@ -1,0 +1,11 @@
+tests/verify/invariant.cobpp:14: ruled out: N PIC 9(3) can't hold the result
+tests/verify/invariant.cobpp:12: ruled out: INVARIANT I <= 9 AND N = 2 * (I - 1) doesn't hold
+tests/verify/invariant.cobpp:13: ruled out: DECREASES 10 - I: it went below zero or didn't get smaller
+tests/verify/invariant.cobpp:11: ruled out: I PIC 9(3) can't hold its next value in this PERFORM VARYING
+tests/verify/invariant.cobpp:16: ruled out: ASSERT N = 18 doesn't hold
+tests/verify/invariant.cobpp:19: ruled out: N PIC 9(3) can't hold the result
+tests/verify/invariant.cobpp:18: not ruled out: INVARIANT N < 20 doesn't hold
+    N = 20
+tests/verify/invariant.cobpp:17: ruled out: I PIC 9(3) can't hold its next value in this PERFORM VARYING
+tests/verify/invariant.cobpp:22: not ruled out: DECREASES N: it went below zero or didn't get smaller
+9 checks: 7 proved, 0 fail, 2 not proved, 0 never reached

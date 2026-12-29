@@ -1,0 +1,5 @@
+tests/verify/go-back.cobpp:9: not ruled out: ASSERT A = 1 doesn't hold
+tests/verify/go-back.cobpp:11: not ruled out: A PIC 9(3) can't hold the result
+tests/verify/go-back.cobpp:12:22: note: GO TO AGAIN goes back, or out of what was performed; that isn't analysed, so write it as a PERFORM
+nothing counts as proved, because the rest of the program was not analysed
+2 checks: 0 proved, 0 fail, 2 not proved, 0 never reached

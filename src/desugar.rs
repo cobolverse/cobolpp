@@ -1599,12 +1599,12 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                     ctx.decls.extend(gen(&format!("01 CPP-DEC-{} PIC S9(18) COMP-5.", n), pos));
                     out.extend(gen("(", pos));
                     out.extend(claim);
-                    out.extend(gen(&format!(") NOT = CPP-DEC-{}", n), pos));
+                    out.extend(gen(&format!(") <> CPP-DEC-{}", n), pos));
                 } else {
                     out.extend(claim);
                 }
                 out.extend(gen(&format!("CALL \"CPP:CLAIM:{}\" END-IF", n), pos));
-                let text = render(&t[i + 1..e]).split_whitespace().collect::<Vec<_>>().join(" ");
+                let text = render(&t[i + 1..e]).split_whitespace().collect::<Vec<_>>().join(" ").replace("( ", "(").replace(" )", ")");
                 ctx.claims.push((c.to_string(), pos, text));
                 i = e;
             }

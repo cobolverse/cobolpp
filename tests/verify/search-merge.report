@@ -1,0 +1,4 @@
+tests/verify/search-merge.cobpp:12: ruled out: SEARCH ROW starts at an index below 1
+tests/verify/search-merge.cobpp:18: not ruled out: ASSERT CELL (1) = 0 doesn't hold
+    CELL (1) = 3
+2 checks: 1 proved, 0 fail, 1 not proved, 0 never reached
