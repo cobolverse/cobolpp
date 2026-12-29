@@ -6,6 +6,12 @@
 
 pub mod desugar;
 pub mod lower;
+pub mod model;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod smt;
+pub mod strict;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod verify;
 
 use std::path::{Path, PathBuf};
 
@@ -69,13 +75,17 @@ pub struct Options {
     pub lower: Opts,
 }
 
-/// Translate COBOL++ source text to COBOL. Errors are `file:line:col: error: message` lines.
-pub fn translate_source(
+struct Parsed {
+    unit: cobfront::ast::SourceUnit,
+    d: desugar::Desugared,
+    files: Vec<String>,
+}
+
+fn parse(
     text: &str,
     path: &str,
     loader: &mut dyn cobfront::CopyLoader,
-    opts: &Options,
-) -> Result<String, Vec<String>> {
+) -> Result<Parsed, Vec<String>> {
     let copts = cobfront::Options {
         resolve_names: false,
         ..Default::default()
@@ -95,7 +105,7 @@ pub fn translate_source(
     if !errs.is_empty() {
         return Err(errs);
     }
-    let (mut unit, mut diags) =
+    let (unit, mut diags) =
         cobfront::parser::parse_with(&d.tokens, &cobfront::Extensions::none());
     let complete = pre.copies.iter().all(|c| c.file.is_some());
     diags.extend(cobfront::resolve::check_names_with(&unit, complete));
@@ -113,8 +123,20 @@ pub fn translate_source(
             path
         )]);
     }
+    Ok(Parsed { unit, d, files })
+}
+
+/// Translate COBOL++ source text to COBOL. Errors are `file:line:col: error: message` lines.
+pub fn translate_source(
+    text: &str,
+    path: &str,
+    loader: &mut dyn cobfront::CopyLoader,
+    opts: &Options,
+) -> Result<String, Vec<String>> {
+    let Parsed { mut unit, d, files } = parse(text, path, loader)?;
+    let render = |d: &cobfront::Diagnostic| d.render(&files);
     let prog = &mut unit.programs[0];
-    let out = lower::lower(prog, &d, &opts.lower);
+    let out = lower::lower(prog, &d, &opts.lower, &files);
     if !out.errors.is_empty() {
         return Err(out
             .errors
@@ -125,13 +147,80 @@ pub fn translate_source(
     Ok(out.text)
 }
 
+/// One check of a program and what became of it.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Checked {
+    pub check: strict::Check,
+    pub file: String,
+    pub verdict: verify::Verdict,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Verified {
+    pub checks: Vec<Checked>,
+    /// `file:line:col: note: ...`: what isn't checked at all.
+    pub notes: Vec<String>,
+    /// Why nothing counts as proved.
+    pub stopped: Option<String>,
+    pub solver: String,
+    pub queries: usize,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Verified {
+    /// Numbers of the checks to leave out, for [`Opts::proved`].
+    pub fn proved(&self) -> std::collections::HashSet<usize> {
+        let p = |c: &Checked| c.verdict == verify::Verdict::Proved;
+        self.checks.iter().enumerate().filter(|(_, c)| p(c)).map(|(i, _)| i).collect()
+    }
+}
+
+/// Try to prove every check of a program. `effort`: millions of solver steps a question.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn verify_file(path: &Path, opts: &Options, effort: u64) -> Result<Verified, Vec<String>> {
+    let (text, mut loader) = open(path, opts)?;
+    let Parsed { mut unit, d, files } = parse(&text, &path.display().to_string(), &mut loader)?;
+    let prog = &mut unit.programs[0];
+    let at = |p: &cobfront::Pos, kind: &str, m: &str| {
+        let f = files.get(p.file as usize).map(|s| s.as_str()).unwrap_or("?");
+        format!("{}:{}:{}: {}: {}", f, p.line, p.col, kind, m)
+    };
+    let (m, ins) = lower::prepare(prog, &d, true, d.strict || opts.lower.strict);
+    if !ins.errors.is_empty() {
+        return Err(ins.errors.iter().map(|(p, m)| at(p, "error", m)).collect());
+    }
+    let r = verify::verify(prog, &m, &ins, effort).map_err(|e| vec![e])?;
+    Ok(Verified {
+        checks: ins
+            .checks
+            .iter()
+            .cloned()
+            .zip(r.verdicts)
+            .map(|(check, verdict)| Checked {
+                file: files.get(check.pos.file as usize).cloned().unwrap_or_default(),
+                check,
+                verdict,
+            })
+            .collect(),
+        notes: ins.notes.iter().map(|(p, m)| at(p, "note", m)).collect(),
+        stopped: r.stopped.map(|(p, m)| at(&p, "note", &m)),
+        solver: r.solver,
+        queries: r.queries,
+    })
+}
+
 /// Translate a file, finding copybooks next to it and in `include_dirs`.
 pub fn translate_file(path: &Path, opts: &Options) -> Result<String, Vec<String>> {
+    let (text, mut loader) = open(path, opts)?;
+    translate_source(&text, &path.display().to_string(), &mut loader, opts)
+}
+
+fn open(path: &Path, opts: &Options) -> Result<(String, cobfront::FsLoader), Vec<String>> {
     let bytes = std::fs::read(path).map_err(|e| vec![format!("{}: {}", path.display(), e)])?;
     let text = cobfront::source::decode(&bytes);
-    let mut loader = cobfront::FsLoader {
+    let loader = cobfront::FsLoader {
         include_dirs: opts.include_dirs.clone(),
         ..Default::default()
     };
-    translate_source(&text, &path.display().to_string(), &mut loader, opts)
+    Ok((text, loader))
 }

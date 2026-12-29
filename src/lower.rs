@@ -20,6 +20,8 @@
 //!   "all goroutines are asleep - deadlock!" and stops with code 2.
 
 use crate::desugar::{Channel, Desugared, FPart, Routine, MARK_PREFIX};
+use crate::model::Model;
+use crate::strict::{self, Instrumented};
 use cobfront::ast::*;
 use cobfront::diag::Pos;
 use cobfront::printer;
@@ -27,6 +29,10 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct Opts {
+    /// Every program is STRICT, whether its PROGRAM-ID says so or not.
+    pub strict: bool,
+    /// Checks not to write out, because `cobolpp verify` proved them.
+    pub proved: HashSet<usize>,
     /// Task slots, MAIN included.
     pub max_routines: u32,
     /// Nested PERFORMs of blocking paragraphs, per task.
@@ -36,6 +42,8 @@ pub struct Opts {
 impl Default for Opts {
     fn default() -> Self {
         Opts {
+            strict: false,
+            proved: HashSet::new(),
             max_routines: 64,
             stack_depth: 32,
         }
@@ -49,7 +57,7 @@ pub struct Lowered {
 
 // ---------------------------------------------------------------- AST helpers
 
-fn handlers_mut(s: &mut Stmt) -> Option<&mut Vec<Handler>> {
+pub(crate) fn handlers_mut(s: &mut Stmt) -> Option<&mut Vec<Handler>> {
     match s {
         Stmt::Accept { handlers, .. }
         | Stmt::Display { handlers, .. }
@@ -68,6 +76,23 @@ fn handlers_mut(s: &mut Stmt) -> Option<&mut Vec<Handler>> {
         | Stmt::Start { handlers, .. }
         | Stmt::Return { handlers, .. } => Some(handlers),
         _ => None,
+    }
+}
+
+/// cobfront prints no END-ADD for an ADD without phrases, so a `NOT ON SIZE ERROR` after it would
+/// become its own (cobolverse/cobfront#14). A CONTINUE between them keeps them apart.
+fn close_phrases(v: &mut [Statement]) {
+    for st in v {
+        if let Some(hs) = handlers_mut(&mut st.stmt) {
+            let last = hs.len().saturating_sub(1);
+            for h in &mut hs[..last] {
+                let open = h.body.last_mut().and_then(|s| handlers_mut(&mut s.stmt).is_some().then_some(s.pos));
+                h.body.extend(open.map(|pos| stmt(pos, Stmt::Continue)));
+            }
+        }
+        for b in children_mut(&mut st.stmt) {
+            close_phrases(b);
+        }
     }
 }
 
@@ -94,7 +119,7 @@ fn handlers_of(s: &Stmt) -> &[Handler] {
 }
 
 /// Every nested statement list of a statement.
-fn children(s: &Stmt) -> Vec<&Vec<Statement>> {
+pub(crate) fn children(s: &Stmt) -> Vec<&Vec<Statement>> {
     let mut v = vec![];
     match s {
         Stmt::If {
@@ -134,7 +159,7 @@ fn children(s: &Stmt) -> Vec<&Vec<Statement>> {
     v
 }
 
-fn children_mut(s: &mut Stmt) -> Vec<&mut Vec<Statement>> {
+pub(crate) fn children_mut(s: &mut Stmt) -> Vec<&mut Vec<Statement>> {
     let mut v: Vec<&mut Vec<Statement>> = vec![];
     if handlers_mut(s).is_some() {
         // statements with handlers have no other nested bodies
@@ -180,7 +205,7 @@ fn children_mut(s: &mut Stmt) -> Vec<&mut Vec<Statement>> {
 }
 
 /// The statement with its nested statement lists emptied: what it says itself.
-fn shallow(st: &Statement) -> Statement {
+pub(crate) fn shallow(st: &Statement) -> Statement {
     let mut s = st.clone();
     for b in children_mut(&mut s.stmt) {
         b.clear();
@@ -219,7 +244,7 @@ fn any_stmt(st: &Statement, f: &dyn Fn(&Statement) -> bool) -> bool {
 }
 
 /// `CALL "CPP:KIND:ARG"`: (kind, arg).
-fn marker(s: &Stmt) -> Option<(String, String)> {
+pub(crate) fn marker(s: &Stmt) -> Option<(String, String)> {
     if let Stmt::Call {
         program: Operand::Literal { lit },
         ..
@@ -240,7 +265,7 @@ fn is_select(s: &Stmt) -> bool {
         if matches!(subjects.as_slice(), [EvalSubject::Expr { expr: Expr::Operand { operand: Operand::Ident { ident } } }] if ident.name == "CPP-SELECT"))
 }
 
-fn stmt(pos: Pos, s: Stmt) -> Statement {
+pub(crate) fn stmt(pos: Pos, s: Stmt) -> Statement {
     Statement {
         pos,
         end: pos,
@@ -248,7 +273,7 @@ fn stmt(pos: Pos, s: Stmt) -> Statement {
     }
 }
 
-fn lit(text: &str) -> Literal {
+pub(crate) fn lit(text: &str) -> Literal {
     Literal {
         text: format!("\"{}\"", text.replace('"', "\"\"")),
         kind: LitKind::Alphanumeric,
@@ -313,7 +338,7 @@ fn index_names(d: &DataDivision) -> HashSet<String> {
 }
 
 /// Storage size, the way GnuCOBOL lays items out by default (for ordering union variants).
-fn size_of(it: &DataItem) -> u64 {
+pub(crate) fn size_of(it: &DataItem) -> u64 {
     if it.level == 88 || it.level == 66 {
         return 0;
     }
@@ -411,7 +436,7 @@ fn cobol_lit(s: &str) -> String {
 
 struct Global<'a> {
     d: &'a Desugared,
-    opts: &'a Opts,
+    opts: Opts,
     errors: Vec<(Pos, String)>,
     raw: Vec<Vec<String>>,
     fsubst: HashMap<usize, String>,
@@ -423,15 +448,10 @@ struct Global<'a> {
 }
 
 impl<'a> Global<'a> {
-    fn err(&mut self, pos: Pos, m: impl Into<String>) {
-        self.errors.push((pos, m.into()));
-    }
-}
-
-pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts) -> Lowered {
-    let mut g = Global {
+    fn new(d: &'a Desugared) -> Self {
+        Global {
         d,
-        opts,
+        opts: Opts::default(),
         errors: vec![],
         raw: vec![],
         fsubst: HashMap::new(),
@@ -445,13 +465,47 @@ pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts) -> Lowered {
             .collect(),
         indexes: HashSet::new(),
         tmps: 0,
-    };
+        }
+    }
+    fn err(&mut self, pos: Pos, m: impl Into<String>) {
+        self.errors.push((pos, m.into()));
+    }
+}
+
+/// The program with its checks in it as markers, ready to verify or to weave.
+pub fn prepare(prog: &mut Program, d: &Desugared, implicit: bool, strict: bool) -> (Model, Instrumented) {
+    let mut g = Global::new(d);
     unions(prog, &mut g);
+    let m = Model::new(prog);
+    let mut ins = strict::instrument(prog, &m, d, implicit, strict);
+    ins.errors.splice(0..0, g.errors);
+    (m, ins)
+}
+
+pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts, files: &[String]) -> Lowered {
+    let (m, ins) = {
+        let on = d.strict || opts.strict;
+        prepare(prog, d, on, on)
+    };
+    if !ins.errors.is_empty() {
+        return Lowered {
+            text: String::new(),
+            errors: ins.errors,
+        };
+    }
+    strict::weave(prog, &m, &ins, &opts.proved, files);
+    let mut g = Global::new(d);
+    g.opts = opts.clone();
     interfaces(prog, &mut g);
     fstrings(prog, &mut g);
     raw_markers(prog, &mut g);
     g.indexes = index_names(&prog.data);
 
+    if let Some(pd) = &mut prog.procedure {
+        for p in pd.sections.iter_mut().flat_map(|s| &mut s.paragraphs) {
+            p.sentences.iter_mut().for_each(|s| close_phrases(&mut s.statements));
+        }
+    }
     let mut procedure = String::new();
     if let Some(pd) = prog.procedure.clone() {
         if d.concurrent {
