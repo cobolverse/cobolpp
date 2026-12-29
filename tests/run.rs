@@ -90,7 +90,7 @@ fn run_with(p: &Path, o: &cobolpp::Options) -> String {
         p.display(),
         String::from_utf8_lossy(&c.stderr)
     );
-    let r = Command::new(&exe).stdin(std::process::Stdio::null()).output().unwrap();
+    let r = Command::new(&exe).current_dir(&dir).stdin(std::process::Stdio::null()).output().unwrap();
     let mut s = String::from_utf8_lossy(&r.stdout).to_string();
     if !r.stderr.is_empty() {
         s.push_str("--- stderr\n");

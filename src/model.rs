@@ -72,6 +72,8 @@ pub struct Model {
     pub untrusted: HashSet<usize>,
     pub files: HashMap<String, Vec<usize>>,
     file_status: HashMap<String, Vec<Ident>>,
+    /// The FILE STATUS items.
+    pub statuses: HashSet<String>,
     class_count: usize,
 }
 
@@ -173,6 +175,7 @@ impl Model {
         let d = &prog.data;
         for f in &prog.environment.files {
             let v: Vec<Ident> = f.file_status.iter().chain(&f.relative_key).cloned().collect();
+            m.statuses.extend(f.file_status.iter().map(|s| s.name.clone()));
             m.file_status.insert(f.name.clone(), v);
         }
         for f in &d.files {

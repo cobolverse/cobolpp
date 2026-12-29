@@ -10,6 +10,7 @@
 //! | `ROUTINE R. ... END ROUTINE R.`       | `CPP-R-R SECTION.`, locals renamed `R--X (CPP-SELF)` |
 //! | `GO ROUTINE R USING a b`              | `CALL "CPP:GO:R" USING a b`                      |
 //! | `PERFORM R USING a RETURNING b`       | `MOVE a TO R--P  PERFORM R  MOVE R--Q TO b`; R is a paragraph |
+//! | `READ F OR RAISE`, `READ F ON ERROR ... END-ERROR` | `READ F  CALL "CPP:TRY"  IF ERROR-RAISED ... END-IF`; lowering fills in the condition |
 //! | `SEND v TO C`                         | `MOVE v TO stage` + `CALL "CPP:SEND:C" USING stage` |
 //! | `RECEIVE C INTO x ON CLOSED ...`      | `CALL "CPP:RECV:C" USING x ON EXCEPTION ...`     |
 //! | `CLOSE C`                             | `CALL "CPP:CLOSE:C"`                             |
@@ -94,6 +95,8 @@ pub struct Desugared {
     pub nocase: Vec<String>,
     /// ROUTINEs that are PERFORMed: paragraphs that keep their own data in items called `NAME--ITEM`.
     pub performed: Vec<String>,
+    /// RAISE, OR RAISE or ON ERROR is used.
+    pub errors: bool,
     /// `CALL p AS I`: (position of the CALL, interface).
     pub iface_calls: Vec<(Pos, String)>,
 }
@@ -155,6 +158,7 @@ const VERBS: &[&str] = &[
     "WAIT",
     "SELECT",
     "MATCH",
+    "RAISE",
     "NOT",
     "ALLOCATE",
     "FREE",
@@ -172,6 +176,11 @@ fn w(t: &Token, s: &str) -> bool {
 
 fn word_at(t: &[Token], i: usize, s: &str) -> bool {
     t.get(i).map(|x| w(x, s)).unwrap_or(false)
+}
+
+/// These words, one after the other, from `i` on.
+fn w_at(t: &[Token], i: usize, words: &[&str]) -> bool {
+    words.iter().enumerate().all(|(k, x)| word_at(t, i + k, x))
 }
 
 fn period_at(t: &[Token], i: usize) -> bool {
@@ -311,8 +320,17 @@ struct RoutineSrc {
 
 /// A PERFORMed ROUTINE, for those who perform it: its parameters and results, renamed.
 struct Callee {
+    /// It raises errors, so whoever performs it has to say what happens then.
+    fails: bool,
     takes: Vec<String>,
     gives: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Program,
+    Performed,
+    Started,
 }
 
 struct Ctx<'a> {
@@ -333,6 +351,9 @@ struct Ctx<'a> {
     fstrings: Vec<FString>,
     claims: Vec<(String, Pos, String)>,
     nocase: Vec<String>,
+    /// Where RAISE goes from here.
+    place: Place,
+    errors: bool,
     /// Every declared data name: CHANGES can still be one.
     declared: &'a HashSet<String>,
 }
@@ -897,6 +918,8 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         fstrings: vec![],
         claims: vec![],
         nocase: vec![],
+        place: Place::Program,
+        errors: false,
         declared: &declared,
     };
     let first_pos = toks.first().map(|t| t.pos).unwrap_or_default();
@@ -915,6 +938,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     let mut routine_out: Vec<Routine> = vec![];
     let mut routine_toks: Vec<Token> = vec![];
     for r in &rsrc {
+        ctx.place = Place::Started;
         let fbefore = ctx.fstrings.len();
         let body = mask(&r.body, &mut ctx);
         let mut locals = r.data.clone();
@@ -995,6 +1019,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     }
 
     // ---- modules: static storage and paragraphs under MODULE--NAME
+    ctx.place = Place::Program;
     let mut module_toks: Vec<Token> = vec![];
     for m in &msrc {
         let fbefore = ctx.fstrings.len();
@@ -1024,6 +1049,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     }
 
     // ---- routines that are PERFORMed: a paragraph, and items under ROUTINE--NAME
+    ctx.place = Place::Performed;
     for f in fsrc {
         out.performed.push(f.name.clone());
         let mut body = own_body(&f, &mut ctx.diags);
@@ -1056,6 +1082,18 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         }
     }
     ctx.diags.extend(qd);
+
+    if ctx.errors {
+        for n in ["ERROR-STATUS", "ERROR-TEXT", "ERROR-RAISED"] {
+            if declared.contains(n) {
+                ctx.err(first_pos, format!("{} is what RAISE and ON ERROR use; give your own item another name", n));
+            }
+        }
+        global_decls.extend(gen(
+            "01 CPP-FAILED PIC 9 VALUE 0. 88 ERROR-RAISED VALUE 1. 01 ERROR-STATUS PIC XX VALUE SPACES. 01 ERROR-TEXT PIC X(80) VALUE SPACES.",
+            first_pos,
+        ));
+    }
 
     // ---- assemble
     let ws_insert = ws_insert_point(&data_out);
@@ -1097,6 +1135,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     out.fstrings = ctx.fstrings;
     out.claims = ctx.claims;
     out.nocase = ctx.nocase;
+    out.errors = ctx.errors;
     out.tokens = tokens;
     out.channels = chan_order.iter().map(|n| channels[n].clone()).collect();
     out.unions = union_order.iter().map(|n| unions[n].clone()).collect();
@@ -1105,8 +1144,11 @@ pub fn run(toks: Vec<Token>) -> Desugared {
 }
 
 impl Desugared {
-    /// Is this item a PERFORMed ROUTINE's own?
+    /// Is this item a PERFORMed ROUTINE's own, or about its errors?
     pub fn owned(&self, item: &str) -> bool {
+        if self.errors && matches!(item, "ERROR-STATUS" | "ERROR-TEXT") {
+            return true;
+        }
         let own = |r: &str| item.strip_prefix(r).is_some_and(|x| x.starts_with("--"));
         // scoped() shortens the longest names
         self.performed.iter().any(|r| own(r) || own(&r[..r.len().min(20)]))
@@ -1293,6 +1335,9 @@ fn fstring_parts(s: &str, pos: Pos) -> Result<Vec<FPart>, String> {
 
 enum Open {
     Other,
+    Error {
+        pos: Pos,
+    },
     Select {
         out_pos: usize,
         cases: usize,
@@ -1356,6 +1401,7 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                     Open::Match { pos, .. } => {
                         ctx.err(*pos, "MATCH needs END-MATCH before the period")
                     }
+                    Open::Error { pos } => ctx.err(*pos, "ON ERROR needs END-ERROR before the period"),
                     Open::Other => {}
                 }
             }
@@ -1689,6 +1735,8 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                         e = n;
                     }
                 }
+                let raise = w_at(t, e, &["OR", "RAISE"]);
+                let handler = w_at(t, e, &["ON", "ERROR"]);
                 let after = t.get(e).map(|y| y.up.as_str()).unwrap_or("");
                 let problem = if ["UNTIL", "VARYING", "TIMES", "WITH", "TEST", "THRU", "THROUGH", "FOREVER"].contains(&after)
                     || matches!(t.get(e), Some(y) if y.kind == TokKind::Literal)
@@ -1699,9 +1747,16 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                         if args.len() < c.takes.len() { " (an item with an expression in parentheses after it is read as a subscript)" } else { "" }))
                 } else if back.len() > c.gives.len() || (back.is_empty() && !c.gives.is_empty()) {
                     Some(format!("PERFORM {} has RETURNING for {} items; it gives {}", name, back.len(), c.gives.len()))
+                } else if c.fails && !raise && !handler {
+                    Some(format!("{} can raise an error: PERFORM it with OR RAISE or ON ERROR ... END-ERROR", name))
+                } else if !c.fails && (raise || handler) {
+                    Some(format!("{} never raises an error", name))
                 } else {
                     None
                 };
+                if c.fails {
+                    out.extend(gen("MOVE 0 TO CPP-FAILED", pos));
+                }
                 for (a, p) in args.iter().zip(&c.takes) {
                     if a[0].kind == TokKind::LParen {
                         out.extend(gen(&format!("COMPUTE {} =", p), pos));
@@ -1713,14 +1768,74 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                     }
                 }
                 out.extend(gen(&format!("PERFORM {}", name), pos));
+                let mut results = vec![];
                 for (b, r) in back.iter().zip(&c.gives) {
-                    out.extend(gen(&format!("MOVE {} TO", r), pos));
-                    out.extend(b.iter().cloned());
+                    results.extend(gen(&format!("MOVE {} TO", r), pos));
+                    results.extend(b.iter().cloned());
                 }
                 if let Some(p) = problem {
                     ctx.err(pos, p);
                 }
-                i = e.max(i + 2);
+                if raise {
+                    out.extend(gen("IF ERROR-RAISED", pos));
+                    out.extend(leave(ctx, pos));
+                    out.extend(gen("END-IF", pos));
+                } else if handler {
+                    ctx.errors = true;
+                    if !results.is_empty() {
+                        out.extend(gen("IF NOT ERROR-RAISED", pos));
+                        out.append(&mut results);
+                        out.extend(gen("END-IF", pos));
+                    }
+                    // from here on it is handled, whatever else happens
+                    out.extend(gen("IF ERROR-RAISED MOVE 0 TO CPP-FAILED", pos));
+                    stack.push(Open::Error { pos });
+                }
+                out.extend(results);
+                i = e.max(i + 2) + if raise || handler { 2 } else { 0 };
+            }
+            "OR" if word_at(t, i + 1, "RAISE") => {
+                out.extend(mark("TRY", pos));
+                out.extend(gen("IF ERROR-RAISED", pos));
+                out.extend(leave(ctx, pos));
+                out.extend(gen("END-IF", pos));
+                i += 2;
+            }
+            "ON" if word_at(t, i + 1, "ERROR") => {
+                ctx.errors = true;
+                out.extend(mark("TRY", pos));
+                out.extend(gen("IF ERROR-RAISED", pos));
+                stack.push(Open::Error { pos });
+                i += 2;
+            }
+            "NOT" if w_at(t, i + 1, &["ON", "ERROR"]) => {
+                if !matches!(stack.last(), Some(Open::Error { .. })) {
+                    ctx.err(pos, "NOT ON ERROR goes after ON ERROR");
+                }
+                out.extend(gen("ELSE", pos));
+                i += 3;
+            }
+            "END-ERROR" => {
+                if !matches!(stack.pop(), Some(Open::Error { .. })) {
+                    ctx.err(pos, "END-ERROR without ON ERROR");
+                }
+                out.extend(gen("END-IF", pos));
+                i += 1;
+            }
+            "RAISE" if !ctx.declared.contains("RAISE") => {
+                match arg_end(t, i + 1) {
+                    Some(e) => {
+                        out.extend(gen("MOVE SPACES TO ERROR-STATUS MOVE", pos));
+                        out.extend(t[i + 1..e].iter().cloned());
+                        out.extend(gen("TO ERROR-TEXT", pos));
+                        out.extend(leave(ctx, pos));
+                        i = e;
+                    }
+                    None => {
+                        ctx.err(pos, "RAISE needs a text: RAISE \"no such account\"");
+                        i += 1;
+                    }
+                }
             }
             "GO" if word_at(t, i + 1, "ROUTINE") => {
                 let r = t.get(i + 2).map(|y| y.up.clone()).unwrap_or_default();
@@ -1836,9 +1951,33 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
 }
 
 /// `SEND value TO channel`: (value tokens, channel, end index).
+/// Is RAISE here, alone or in OR RAISE?
+fn raises(t: &[Token]) -> bool {
+    t.iter().any(|x| w(x, "RAISE"))
+}
+
+/// What a raised error does where it is raised: a PERFORMed ROUTINE gives it
+/// to whoever performed it, and in the program's own paragraphs it ends the run.
+fn leave(ctx: &mut Ctx, pos: Pos) -> Vec<Token> {
+    ctx.errors = true;
+    match ctx.place {
+        Place::Performed => gen("MOVE 1 TO CPP-FAILED EXIT PARAGRAPH", pos),
+        Place::Program => gen(
+            "IF ERROR-STATUS = SPACES DISPLAY \"error: \" FUNCTION TRIM(ERROR-TEXT) UPON SYSERR \
+             ELSE DISPLAY \"error: \" FUNCTION TRIM(ERROR-TEXT) \", status \" ERROR-STATUS UPON SYSERR END-IF \
+             MOVE 2 TO RETURN-CODE STOP RUN",
+            pos,
+        ),
+        Place::Started => {
+            ctx.err(pos, "nobody waits for a ROUTINE started with GO ROUTINE, so it can't RAISE; use ON ERROR");
+            vec![]
+        }
+    }
+}
+
 fn callee(r: &RoutineSrc) -> Callee {
     let own = |v: &[String]| v.iter().map(|n| scoped(&r.name, n)).collect();
-    Callee { takes: own(&r.using), gives: own(&r.returning) }
+    Callee { takes: own(&r.using), gives: own(&r.returning), fails: raises(&r.body) }
 }
 
 /// The ROUTINEs that GO ROUTINE starts, and those that are PERFORMed.
@@ -1957,6 +2096,9 @@ fn own_body(r: &RoutineSrc, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
             }
             inside = true;
         }
+        if w(t, "RAISE") && inside {
+            diags.push(Diagnostic::error(t.pos, format!("RAISE leaves ROUTINE {} from its first statements, not from a paragraph", r.name)));
+        }
         if w(t, "GOBACK") {
             if inside {
                 diags.push(Diagnostic::error(t.pos, format!("GOBACK leaves ROUTINE {} from its first statements, not from a paragraph", r.name)));
@@ -1998,7 +2140,7 @@ fn arg_end(t: &[Token], i: usize) -> Option<usize> {
             let stop = is_verb(x)
                 || CLAIMS.contains(&x.up.as_str())
                 || x.up.starts_with("END-")
-                || ["RETURNING", "GIVING", "UNTIL", "VARYING", "TIMES", "WITH", "TEST", "THRU", "THROUGH", "FOREVER", "AT", "ON", "INVALID"].contains(&x.up.as_str());
+                || ["RETURNING", "GIVING", "UNTIL", "VARYING", "TIMES", "WITH", "TEST", "THRU", "THROUGH", "FOREVER", "AT", "ON", "INVALID", "OR"].contains(&x.up.as_str());
             (!stop).then(|| ident_end(t, i))
         }
         TokKind::Period | TokKind::RParen | TokKind::Colon | TokKind::Op => None,

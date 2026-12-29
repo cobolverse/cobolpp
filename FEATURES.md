@@ -1,7 +1,7 @@
 # What COBOL could borrow next
 
 Ranked by how much each would change everyday COBOL, against how well it fits a language whose
-storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Nine
+storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Ten
 are in COBOL++ now.
 
 | # | Feature | From | Status |
@@ -15,13 +15,13 @@ are in COBOL++ now.
 | | Strict programs: nothing lost silently | Ada, Rust | done |
 | | Contracts and a verifier | Eiffel, Dafny, SPARK | done |
 | | Paragraphs with their own data and parameters | Pascal, C | done |
+| | Error propagation (`OR RAISE`, `ON ERROR`) | Rust, Swift | done |
 | 7 | `DEFER` | Go, Zig | next |
-| 8 | Error propagation (`?`) | Rust, Swift | next |
-| 9 | Timers in `SELECT` | Go | next |
-| 10 | Destructuring in `MATCH` | Rust, Python | later |
-| 11 | Growable tables | every language since 1990 | later |
-| 12 | Records with methods | Go, Rust (`impl`) | maybe |
-| 13 | Closures | everyone | no |
+| 8 | Timers in `SELECT` | Go | next |
+| 9 | Destructuring in `MATCH` | Rust, Python | later |
+| 10 | Growable tables | every language since 1990 | later |
+| 11 | Records with methods | Go, Rust (`impl`) | maybe |
+| 12 | Closures | everyone | no |
 
 ## In COBOL++ now
 
@@ -61,6 +61,9 @@ are in COBOL++ now.
 - **Paragraphs with their own data.** Every item in a program can be changed from every paragraph, which
   is what makes a large one hard to read. A ROUTINE that is PERFORMed has its own items, takes values, returns
   results, and may change nothing else without saying so. That is also what lets a proof stop at its edge.
+- **Error propagation.** Every I/O statement in production COBOL is followed by an IF on FILE STATUS that
+  moves a message and returns, or should be. `OR RAISE` is Rust's `?` in COBOL's words, and a routine that can
+  fail can't be performed as if it couldn't. SQLCODE isn't covered yet.
 
 ## Next
 
@@ -68,28 +71,24 @@ are in COBOL++ now.
    (GOBACK, falling off the end, a panic). COBOL programs that leave by an early GO TO or EXIT
    PROGRAM leak open files and half-written records; the state machine already knows every exit
    point of a routine, so this is a small step.
-8. **Error propagation.** Every I/O statement in production COBOL is followed by an IF on FILE STATUS
-   or SQLCODE that moves a message and returns. A `?`-style suffix, `READ IN-FILE ?`, that returns the
-   status to the caller when it isn't successful, would remove a third of the lines of a typical batch
-   program and make the unhandled case impossible to forget.
-9. **Timers in SELECT.** `WHEN TIMEOUT 5 SECONDS` (Go's `time.After`) turns the scheduler into a
+8. **Timers in SELECT.** `WHEN TIMEOUT 5 SECONDS` (Go's `time.After`) turns the scheduler into a
    polling loop with a deadline, which is what every COBOL program that watches a queue or a
    directory writes by hand with `CALL "C$SLEEP"`. It needs one new task state (sleeping until a
    time) in the scheduler.
 
 ## Later
 
-10. **Destructuring in MATCH.** `WHEN RECT (W, H)` binding the variant's fields to names, so a WHEN
+9. **Destructuring in MATCH.** `WHEN RECT (W, H)` binding the variant's fields to names, so a WHEN
    body can't touch another variant's fields at all.
-11. **Growable tables.** `APPEND`, `LENGTH` and bounds checks on a table that grows. ISO COBOL 2014
+10. **Growable tables.** `APPEND`, `LENGTH` and bounds checks on a table that grows. ISO COBOL 2014
    has dynamic-capacity tables (`OCCURS DYNAMIC`), which few compilers implement; a lowering to
    ALLOCATE'd storage would bring them to GnuCOBOL.
 ## Maybe
 
-12. **Records with methods.** Paragraphs grouped with the record they work on. Nice for reading, but
+11. **Records with methods.** Paragraphs grouped with the record they work on. Nice for reading, but
     nested programs and copybooks already group code, so the gain is small.
 
 ## No
 
-13. **Closures.** They need captured environments outliving a call, which fights static storage at
+12. **Closures.** They need captured environments outliving a call, which fights static storage at
     every level, and PROCEDURE-POINTER plus a parameter block already covers callbacks.

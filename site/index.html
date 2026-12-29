@@ -61,7 +61,7 @@
 <section id="strict" class="dark">
   <div class="wrap">
     <h2>Mistakes that COBOL lets pass</h2>
-    <p>Move 1234 to a <code>PIC 99</code> and COBOL keeps 34 and says nothing. Say <code>IS STRICT</code> after the program's name, and that line stops the program with a message. So does a subscript outside its table, a number that isn't one, a divide by zero, or a promise broken:</p>
+    <p>Move 1234 to a <code>PIC 99</code> and COBOL keeps 34 and says nothing. Say <code>IS STRICT</code> after the program's name, and that line stops the program with a message. So does a subscript outside its table, a number that isn't one, a divide by zero, a file that won't open, or a promise broken:</p>
     <div class="cols">
       <div class="pane"><pre id="promise">MOVE-MONEY.
     ENSURES CHECKING + SAVINGS
@@ -72,7 +72,7 @@
         <p>The proofs rest on Z3 and on cobolpp's own model of what COBOL does. That model is tested against GnuCOBOL with random programs; it is not proved. <a href="https://github.com/cobolverse/cobolpp#strict-programs-and-contracts">What is proved, checked and only tested</a>.</p>
       </div>
     </div>
-    <p>The last four programs in the list <a href="#play">above</a> are strict. The page only translates; their proofs were made when the examples were tested.</p>
+    <p>The last five programs in the list <a href="#play">above</a> are strict. The page only translates; their proofs were made when the examples were tested.</p>
   </div>
 </section>
 <section class="play" id="how">

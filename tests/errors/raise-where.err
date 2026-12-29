@@ -1,0 +1,2 @@
+OR RAISE and ON ERROR need one file for each OPEN and CLOSE
+end a READ that has AT END with END-READ first

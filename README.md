@@ -140,6 +140,41 @@ A paragraph shares every item with the whole program. A `ROUTINE` that you `PERF
 With contracts, `cobolpp verify` proves a routine once, for every caller: see
 [examples/strict/pricing.cobpp](examples/strict/pricing.cobpp).
 
+## Errors that can't be ignored
+
+In COBOL a failed OPEN or READ sets a FILE STATUS and the program goes on. Every statement needs an IF
+after it, and nothing says when one is missing. COBOL++ has two short ways to deal with it:
+
+```cobol
+           OPEN INPUT ORDER-FILE OR RAISE
+           READ ORDER-FILE
+               AT END SET NO-MORE TO TRUE
+           END-READ OR RAISE
+           ...
+           PERFORM TOTAL-OF USING 100 RETURNING TOTAL
+               ON ERROR DISPLAY F"{ERROR-TEXT}, status {ERROR-STATUS}"
+               NOT ON ERROR DISPLAY TOTAL
+           END-ERROR
+```
+
+- `OR RAISE` goes after OPEN, CLOSE, READ, WRITE, REWRITE, DELETE or START. In a ROUTINE that is PERFORMed,
+  a failure leaves the routine and goes to whoever performed it. In the program's own paragraphs it prints
+  `error: OPEN ORDER-FILE failed at line 60, status 35` and stops with return code 2.
+- `RAISE "no such account"` raises an error of your own; its ERROR-STATUS is spaces.
+- `ON ERROR ... NOT ON ERROR ... END-ERROR` handles it on the spot.
+- Performing a routine that can raise an error without `OR RAISE` or `ON ERROR` is an error in translation, so
+  nobody forgets. The results (RETURNING) are only given back when there was no error.
+- What AT END and INVALID KEY are there for isn't an error; without AT END, the end of the file is one.
+- A file without FILE STATUS gets one if it needs it. Then a statement on it that nothing looks at stops the program.
+
+A strict program stops at every file operation that fails when nothing looks at it:
+`panic: strict-io.cobpp:36: OPEN GONE failed, and nothing handles it (GS is 35)`. It counts as looked at if it
+has `OR RAISE` or `ON ERROR`, if the next statement is an IF or EVALUATE on the FILE STATUS, or if it ends a loop whose UNTIL is
+about it. `cobolpp verify` lists the ones that are left. With DECLARATIVES, that is left to them.
+
+An ENSURES also has to hold when a routine ends with an error; `ENSURES ERROR-RAISED OR ...` leaves that case out.
+See [examples/strict/orders.cobpp](examples/strict/orders.cobpp).
+
 ## Tagged unions and MATCH
 
 ```cobol
@@ -311,7 +346,8 @@ A strict program checks, at the statement where it happens and with return code 
 - subscripts, reference modification and OCCURS DEPENDING ON;
 - numeric items that don't hold a number when they are used;
 - fields of a tagged union's variant when the tag says another one;
-- STRING and UNSTRING without ON OVERFLOW that overflow.
+- STRING and UNSTRING without ON OVERFLOW that overflow;
+- file operations that fail when nothing looks at it ([above](#errors-that-cant-be-ignored)).
 
 Items without a VALUE start as zeros or spaces. Statements whose result depends on the order the
 compiler works in, such as `ADD A TO A B`, are refused. `cobolpp --strict` treats any program as strict.
@@ -375,7 +411,7 @@ The idea of a language with its verifier built in, contracts first, comes from A
   is always up to whoever starts it.
 - **Only tested**: cobolpp itself. Its model of COBOL is not proved. `tools/fuzz-verify.py` writes random
   strict programs, runs them with GnuCOBOL and looks for a proof that the run contradicts. It has found
-  such mistakes, now fixed, and there may be more. It doesn't write CALLs or files yet.
+  such mistakes, now fixed, and there may be more. Its files are line sequential only, and it doesn't write CALLs yet.
 - **Neither**: a MOVE of text to a number, f-strings and functions that are cut off when moved, and the
   last step of `PERFORM VARYING ... AFTER`. verify prints a note at each. Whatever a CALLed program does
   isn't looked at: afterwards, verify assumes nothing about what it could have changed.
@@ -408,6 +444,8 @@ each on why.
   can't leave by GO TO.
 - In `PERFORM R USING A (B + 1)`, `A (B + 1)` is a subscripted item, as everywhere in COBOL. Compute the expression
   into an item before it.
+- `OR RAISE` and `ON ERROR` don't know SORT, CALL or EXEC SQL. `ERROR-TEXT` and `ERROR-STATUS` exist once, so a goroutine that waits
+  in its `ON ERROR` can find another's error in them afterwards. A ROUTINE started with GO ROUTINE can't RAISE.
 - Names starting `CPP-` belong to the translator.
 - Tested with GnuCOBOL 3.1.2 (locally and in CI on Ubuntu 22.04 and 24.04); not yet on 3.2.
 

@@ -1,0 +1,8 @@
+RISKY can raise an error: PERFORM it with OR RAISE or ON ERROR ... END-ERROR
+SAFE never raises an error
+nobody waits for a ROUTINE started with GO ROUTINE, so it can't RAISE
+RAISE needs a text
+NOT ON ERROR goes after ON ERROR
+END-ERROR without ON ERROR
+ON ERROR needs END-ERROR before the period
+RAISE leaves ROUTINE RISKY from its first statements

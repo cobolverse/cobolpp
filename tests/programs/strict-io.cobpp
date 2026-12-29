@@ -1,0 +1,38 @@
+      *> A strict program looks at the status itself, or stops.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. STRICTIO IS STRICT.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT F ASSIGN TO "strict-io.tmp"
+               ORGANIZATION IS LINE SEQUENTIAL FILE STATUS IS FS.
+           SELECT GONE ASSIGN TO "strict-io-gone.tmp"
+               ORGANIZATION IS LINE SEQUENTIAL FILE STATUS IS GS.
+       DATA DIVISION.
+       FILE SECTION.
+       FD F.
+       01 F-REC        PIC X(5).
+       FD GONE.
+       01 GONE-REC     PIC X(5).
+       WORKING-STORAGE SECTION.
+       01 FS           PIC XX.
+          88 F-ENDED   VALUE "10".
+       01 GS           PIC XX.
+       01 N            PIC 9(3) VALUE 0.
+       PROCEDURE DIVISION.
+           OPEN OUTPUT F
+           MOVE "a" TO F-REC WRITE F-REC
+           MOVE "b" TO F-REC WRITE F-REC
+           CLOSE F
+           OPEN INPUT F
+           PERFORM UNTIL F-ENDED
+               ADD 1 TO N
+               READ F
+           END-PERFORM
+           CLOSE F
+           DISPLAY F"{N} reads"
+           OPEN INPUT GONE.
+           IF GS = "35" DISPLAY "no such file".
+           OPEN INPUT GONE
+           DISPLAY "not reached"
+           STOP RUN.

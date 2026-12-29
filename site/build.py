@@ -19,7 +19,8 @@ PROGRAMS = [("producer-consumer", "Producer and consumer"), ("select", "SELECT")
             ("deadlock", "Deadlock"), ("shapes", "Tagged unions and MATCH"), ("generics/orders", "Generic stack and queue"),
             ("strict/payroll", "Strict: an overflow, caught"), ("strict/transfer", "Strict: transfers, proved"),
             ("strict/search", "Strict: binary search, proved"),
-            ("strict/pricing", "Strict: paragraphs with their own data, proved")]
+            ("strict/pricing", "Strict: paragraphs with their own data, proved"),
+            ("strict/orders", "Strict: errors that can't be ignored")]
 
 
 def main():
