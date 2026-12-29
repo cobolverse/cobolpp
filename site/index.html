@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>COBOL++: goroutines for COBOL</title>
-<meta name="description" content="Goroutines, channels, SELECT, tagged unions with an exhaustive MATCH, and f-strings, translated to plain COBOL. Try the translator in your browser.">
+<meta name="description" content="Goroutines, channels, SELECT, tagged unions with an exhaustive MATCH, and strict programs with contracts a solver can prove, translated to plain COBOL. Try the translator in your browser.">
 <meta property="og:title" content="COBOL++: goroutines for COBOL">
 <meta property="og:description" content="Channels, SELECT, MATCH and f-strings, translated to plain COBOL.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ff7a4d'/><path d='M9 10v12M3 16h12M23 10v12M17 16h12' stroke='%230d1f2b' stroke-width='4'/></svg>">
@@ -16,6 +16,7 @@
 <header class="wrap top">
   <a class="name" href="./">cobolpp</a>
   <a class="opt" href="#go">For Go people</a>
+  <a class="opt" href="#strict">Strict and proved</a>
   <a class="opt" href="#how">How it works</a>
   <a href="https://github.com/cobolverse/cobolpp">GitHub</a>
 </header>
@@ -55,6 +56,23 @@
       </tbody>
     </table></div>
     <p>When every routine is waiting and nothing can change, the program says <code>fatal error: all goroutines are asleep - deadlock!</code> and stops with return code 2, like Go.</p>
+  </div>
+</section>
+<section id="strict" class="dark">
+  <div class="wrap">
+    <h2>Mistakes that COBOL lets pass</h2>
+    <p>Move 1234 to a <code>PIC 99</code> and COBOL keeps 34 and says nothing. Say <code>IS STRICT</code> after the program's name, and that line stops the program with a message. So does a subscript outside its table, a number that isn't one, a divide by zero, or a promise broken:</p>
+    <div class="cols">
+      <div class="pane"><pre id="promise">MOVE-MONEY.
+    ENSURES CHECKING + SAVINGS
+          = OLD CHECKING + OLD SAVINGS
+    CHANGES CHECKING, SAVINGS, OUTCOME.</pre></div>
+      <div>
+        <p><code>cobolpp verify</code> then tries to prove, with the Z3 solver, that each check can never fail. What it proves can be left out of the COBOL, so it costs nothing. What it can't prove stays in, and still runs.</p>
+        <p>The proofs rest on Z3 and on cobolpp's own model of what COBOL does. That model is tested against GnuCOBOL with random programs; it is not proved. <a href="https://github.com/cobolverse/cobolpp#strict-programs-and-contracts">What is proved, checked and only tested</a>.</p>
+      </div>
+    </div>
+    <p>The last three programs in the list <a href="#play">above</a> are strict. The page only translates; their proofs were made when the examples were tested.</p>
   </div>
 </section>
 <section class="play" id="how">

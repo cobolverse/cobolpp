@@ -2,7 +2,8 @@
 //! to it is translated, compiled with cobc and run; its stdout, stderr and
 //! exit code must match the `.out`. Without cobc on PATH, only translation is
 //! checked. Every `.cobpp` under tests/errors/ must be refused with the
-//! message in its `.err`.
+//! message in its `.err`. What `cobolpp verify` says about tests/verify/ and
+//! examples/strict/ must match their `.report` (needs z3).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -432,8 +432,8 @@ impl<'a> Exec<'a> {
         self.forget_overlaps(st, i);
         if id.refmod.is_some() {
             st.exact = false;
-            let how = self.any_here(st, i, id);
-            return how;
+            self.any_here(st, i, id);
+            return;
         }
         let V::Table(a, ok) = st.v[i].clone() else {
             let v = match (v, &self.m.items[i].ty) {
@@ -707,7 +707,7 @@ impl<'a> Exec<'a> {
                 };
                 // two texts of one repeated character: known only when the size is
                 (size > 0).then(|| {
-                    let s = if *fig == Figurative::HighValue { "\u{1}H".repeat(1) + &size.to_string() } else { c.repeat(size as usize) };
+                    let s = if *fig == Figurative::HighValue { format!("\u{1}H{size}") } else { c.repeat(size as usize) };
                     if *fig == Figurative::HighValue {
                         let n = self.texts.len() as i128 + 1;
                         let n = *self.texts.entry(s.clone()).or_insert(n);

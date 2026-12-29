@@ -13,10 +13,15 @@ jobs:
       name: test (${{ matrix.os }})
       runs-on: ${{ matrix.os }}
       gnucobol: true
+      apt: z3
       rust: stable
       run: |
         echo "::group::Test (translate, compile and run every example)"
         cargo test
+        echo "::endgroup::"
+        echo "::group::Look for a proof that GnuCOBOL contradicts"
+        cargo build -q --release
+        tools/fuzz-verify.py --seeds 1-300 --seconds 240 --asserts 4
         echo "::endgroup::"
         echo "::group::Show one translation"
         # through a file: under pipefail, head closing the pipe early would fail cargo run
