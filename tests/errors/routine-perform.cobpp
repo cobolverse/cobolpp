@@ -1,0 +1,41 @@
+      *> What a PERFORMed ROUTINE can't do.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BAD.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 C CHANNEL PIC 9(3).
+       01 A PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+           PERFORM TWICE USING A RETURNING A
+           PERFORM TWICE USING A 2 RETURNING A
+           PERFORM TWICE USING A
+           PERFORM TWICE USING A RETURNING A UNTIL A > 9
+           PERFORM WAITS
+           PERFORM BOTH
+           GO ROUTINE BOTH
+           PERFORM PART
+           STOP RUN.
+       ROUTINE TWICE.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 N PIC 9(3).
+       01 M PIC 9(3).
+       PROCEDURE DIVISION USING N RETURNING M.
+           COMPUTE M = N * 2.
+       END ROUTINE TWICE.
+       ROUTINE WAITS.
+           SEND 1 TO C.
+       END ROUTINE WAITS.
+       ROUTINE BOTH.
+           CONTINUE.
+       END ROUTINE BOTH.
+       ROUTINE PART.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 G.
+          05 N PIC 9(3).
+       PROCEDURE DIVISION USING N.
+           PERFORM INNER.
+       INNER.
+           GOBACK.
+       END ROUTINE PART.

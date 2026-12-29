@@ -3,7 +3,7 @@ import { check } from "./harness.mjs";
 
 await check(process.argv[2] || "_site", async (page, name, assert) => {
   const said = page.locator("#said"), area = page.locator("#src textarea");
-  for (const value of ["1", "2", "3", "4", "5", "6", "7", "8"]) {
+  for (const value of ["1", "2", "3", "4", "5", "6", "7", "8", "9"]) {
     await page.selectOption("#pick", value);
     assert.match(await said.textContent(), /lines of COBOL in/, `program ${value}`);
   }

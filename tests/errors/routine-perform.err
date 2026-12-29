@@ -1,0 +1,7 @@
+PERFORM TWICE passes 2 values; it takes 1
+PERFORM TWICE has RETURNING for 0 items; it gives 1
+PERFORM TWICE runs a ROUTINE once
+ROUTINE WAITS is PERFORMed, so it can't SEND
+ROUTINE BOTH is started with GO ROUTINE, so it can't have RETURNING or be PERFORMed
+ROUTINE PART: N must be a level 01 in its LOCAL-STORAGE
+GOBACK leaves ROUTINE PART from its first statements

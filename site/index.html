@@ -72,7 +72,7 @@
         <p>The proofs rest on Z3 and on cobolpp's own model of what COBOL does. That model is tested against GnuCOBOL with random programs; it is not proved. <a href="https://github.com/cobolverse/cobolpp#strict-programs-and-contracts">What is proved, checked and only tested</a>.</p>
       </div>
     </div>
-    <p>The last three programs in the list <a href="#play">above</a> are strict. The page only translates; their proofs were made when the examples were tested.</p>
+    <p>The last four programs in the list <a href="#play">above</a> are strict. The page only translates; their proofs were made when the examples were tested.</p>
   </div>
 </section>
 <section class="play" id="how">
@@ -82,7 +82,7 @@
       <p>Code that can't wait is left as you wrote it. The output is meant to be read.</p>
       <p>A routine that loops without sending, receiving or <code>YIELD</code> keeps the others waiting. The <a href="https://github.com/cobolverse/cobolpp#limits">limits</a> are listed.</p></div>
     <div><h2>Also in the box</h2>
-      <p>Tagged unions, where <code>MATCH</code> must cover every variant. f-strings: <code>F"worker {ID}"</code>. Modules with private names, interfaces checked at <code>CALL</code>, and generic copybooks.</p>
+      <p>Paragraphs with their own data: <code>PERFORM F USING A RETURNING B</code>. Tagged unions, where <code>MATCH</code> must cover every variant. f-strings: <code>F"worker {ID}"</code>. Modules with private names, interfaces checked at <code>CALL</code>, and generic copybooks.</p>
       <div class="pane" style="height:auto"><pre>cargo install --git https://github.com/cobolverse/cobolpp
 cobolpp run prog.cobpp           # needs GnuCOBOL
 cobolpp prog.cobpp -o prog.cob   # only translate</pre></div></div>

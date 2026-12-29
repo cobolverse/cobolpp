@@ -105,6 +105,41 @@ machine inside the one PROCEDURE DIVISION:
 
 `cobolpp prog.cobpp` shows the result; it is meant to be read.
 
+## Paragraphs with their own data
+
+A paragraph shares every item with the whole program. A `ROUTINE` that you `PERFORM` doesn't:
+
+```cobol
+           PERFORM DISCOUNTED USING PRICE 15 RETURNING NET
+           ...
+       ROUTINE DISCOUNTED.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 PRICE        PIC 9(5)V99.
+       01 PERCENT      PIC 9(3).
+       01 NET          PIC 9(5)V99.
+       01 OFF          PIC 9(5)V99.
+       PROCEDURE DIVISION USING PRICE PERCENT RETURNING NET.
+           COMPUTE OFF = PRICE * PERCENT / 100
+           SUBTRACT OFF FROM PRICE GIVING NET.
+       END ROUTINE DISCOUNTED.
+```
+
+- Values go in and results come out by MOVE (so a `PIC 9(3)` can be passed to a `PIC 9(5)V99`, and strict
+  programs check it). An argument is a literal, an item, a FUNCTION or an expression in parentheses.
+  `RETURNING` can give several results.
+- Its names are its own, and its items get their VALUEs again at every PERFORM.
+- It can read the program's data but not change it, unless it says so with `CHANGES TOTAL`. Anything
+  else, also in paragraphs that it performs, is an error in translation.
+- `GOBACK` goes back to the PERFORM. The routine ends where its first paragraph starts, so it never
+  runs on into it; its paragraphs are its own, for its own PERFORMs. GO TO isn't allowed.
+- It becomes a paragraph `DISCOUNTED` and items like `DISCOUNTED--NET`; there is no CALL.
+- It can't perform itself, directly or through others, because its data exists once. It can't wait on
+  channels either; that is what `GO ROUTINE` is for, and one ROUTINE can't be used both ways.
+
+With contracts, `cobolpp verify` proves a routine once, for every caller: see
+[examples/strict/pricing.cobpp](examples/strict/pricing.cobpp).
+
 ## Tagged unions and MATCH
 
 ```cobol
@@ -323,8 +358,8 @@ checks; the others stay in. Without it, every check stays.
 Each paragraph with a contract is proved once on its own, and its callers rely on the contract; without
 one, it is followed from each PERFORM. Simple loop invariants are guessed, so many loops need none:
 the stack and queue in [examples/generics](examples/generics) prove without a word added. In
-[examples/strict](examples/strict), [transfer](examples/strict/transfer.cobpp) and
-[search](examples/strict/search.cobpp) (a binary search) are proved completely, and
+[examples/strict](examples/strict), [transfer](examples/strict/transfer.cobpp),
+[pricing](examples/strict/pricing.cobpp) and [search](examples/strict/search.cobpp) (a binary search) are proved completely, and
 [payroll](examples/strict/payroll.cobpp) has a real bug. The `.report` next to each is what verify says.
 
 The idea of a language with its verifier built in, contracts first, comes from Anthropic's
@@ -371,6 +406,8 @@ each on why.
   literals or PICTURE strings.
 - `INVARIANT` and `DECREASES` don't work in `PERFORM VARYING ... AFTER`, and a paragraph with `ENSURES`
   can't leave by GO TO.
+- In `PERFORM R USING A (B + 1)`, `A (B + 1)` is a subscripted item, as everywhere in COBOL. Compute the expression
+  into an item before it.
 - Names starting `CPP-` belong to the translator.
 - Tested with GnuCOBOL 3.1.2 (locally and in CI on Ubuntu 22.04 and 24.04); not yet on 3.2.
 

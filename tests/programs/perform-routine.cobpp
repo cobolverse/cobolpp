@@ -1,0 +1,105 @@
+      *> ROUTINEs that are PERFORMed: locals start fresh each time, tables
+      *> and groups are passed by value, one routine performs another, and
+      *> goroutines perform them too.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ROUTINES.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 I            PIC 9(3) VALUE 7.
+       01 N            PIC 9(3) VALUE 5.
+       01 S            PIC 9(5).
+       01 LINE-OUT     PIC X(12).
+       01 NUMS.
+          05 NUM       PIC 9(3) OCCURS 4.
+       01 SMALLEST     PIC 9(3).
+       01 LARGEST      PIC 9(3).
+       01 COUNTED      PIC 9(3) VALUE 0.
+       01 DONE         WAIT-GROUP.
+       01 MSGS         CHANNEL CAPACITY 9 PIC X(20).
+       01 MSG          PIC X(20).
+
+       PROCEDURE DIVISION.
+           PERFORM SUM-TO USING N RETURNING S
+           ASSERT S = 15
+           DISPLAY F"sum to {N} is {S}, I is still {I}"
+           PERFORM SUM-TO USING (N * 2) RETURNING S
+           DISPLAY F"sum to 10 is {S}"
+           MOVE "030007250042" TO NUMS
+           PERFORM RANGE-OF USING NUMS RETURNING SMALLEST LARGEST
+           DISPLAY F"from {SMALLEST} to {LARGEST}"
+           PERFORM RANGE-OF USING NUMS RETURNING SMALLEST
+           PERFORM SHOUT USING "hello" RETURNING LINE-OUT
+           DISPLAY LINE-OUT
+           PERFORM SHOUT USING F"n={N}" RETURNING LINE-OUT
+           DISPLAY LINE-OUT
+           IF N = 5 PERFORM COUNT-IT ELSE PERFORM COUNT-IT END-IF
+           PERFORM 2 TIMES
+               PERFORM COUNT-IT
+           END-PERFORM
+           DISPLAY F"counted {COUNTED}"
+           ADD 2 TO DONE
+           GO ROUTINE WORKER USING 3
+           GO ROUTINE WORKER USING 4
+           WAIT DONE
+           PERFORM 2 TIMES
+               RECEIVE MSGS INTO MSG
+               DISPLAY MSG
+           END-PERFORM
+           STOP RUN.
+
+       ROUTINE SUM-TO.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 LAST-N       PIC 9(3).
+       01 I            PIC 9(3).
+       01 SO-FAR       PIC 9(5) VALUE 0.
+       PROCEDURE DIVISION USING LAST-N RETURNING SO-FAR.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > LAST-N
+               PERFORM ADD-ONE
+           END-PERFORM.
+       ADD-ONE.
+           ADD I TO SO-FAR.
+       END ROUTINE SUM-TO.
+
+       ROUTINE RANGE-OF.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 T.
+          05 V         PIC 9(3) OCCURS 4 INDEXED BY K.
+       01 LO           PIC 9(3) VALUE 999.
+       01 HI           PIC 9(3) VALUE 0.
+       PROCEDURE DIVISION USING T RETURNING LO HI.
+           PERFORM VARYING K FROM 1 BY 1 UNTIL K > 4
+               IF V (K) < LO MOVE V (K) TO LO END-IF
+               IF V (K) > HI MOVE V (K) TO HI END-IF
+           END-PERFORM.
+       END ROUTINE RANGE-OF.
+
+       ROUTINE SHOUT.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 TEXT-IN      PIC X(10).
+       01 RESULT.
+          05 WORDS     PIC X(10) VALUE "?".
+          05           PIC XX VALUE "!!".
+       PROCEDURE DIVISION USING TEXT-IN RETURNING RESULT.
+           IF TEXT-IN = SPACES GOBACK.
+           MOVE FUNCTION UPPER-CASE (TEXT-IN) TO WORDS.
+       END ROUTINE SHOUT.
+
+       ROUTINE COUNT-IT.
+           CHANGES COUNTED.
+           ADD 1 TO COUNTED.
+       END ROUTINE COUNT-IT.
+
+       ROUTINE WORKER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 ID           PIC 9(3).
+       01 S            PIC 9(5).
+       PROCEDURE DIVISION USING ID.
+           YIELD
+           PERFORM SUM-TO USING ID RETURNING S
+           SEND F"worker {ID}: {S}" TO MSGS
+           SUBTRACT 1 FROM DONE.
+       END ROUTINE WORKER.

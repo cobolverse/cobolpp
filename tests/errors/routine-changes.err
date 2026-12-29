@@ -1,0 +1,4 @@
+ROUTINE QUIET changes A, which isn't its own: say so with CHANGES
+FAIR also changes B, which its CHANGES doesn't list
+ROUTINE AGAIN performs itself here
+GO TO doesn't work in ROUTINE JUMPS

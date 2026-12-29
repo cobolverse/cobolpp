@@ -1166,7 +1166,7 @@ pub fn instrument(prog: &mut Program, m: &Model, d: &Desugared, implicit: bool, 
             let extra: Vec<String> = w
                 .difference(&allowed)
                 .filter_map(|&i| m.items[i].name.clone())
-                .filter(|n| !n.contains("CPP-"))
+                .filter(|n| !n.contains("CPP-") && !d.owned(n))
                 .collect();
             if !extra.is_empty() {
                 let who = if p.name.is_empty() { "the program" } else { &p.name };
@@ -1174,9 +1174,79 @@ pub fn instrument(prog: &mut Program, m: &Model, d: &Desugared, implicit: bool, 
             }
         }
     }
+    if let Some(pd) = &prog.procedure {
+        routines(m, &paragraphs(pd), d, &mut out);
+    }
+    for c in &mut out.checks {
+        c.what = plain(&c.what);
+    }
+    for (_, m) in out.notes.iter_mut().chain(&mut out.errors) {
+        *m = plain(m);
+    }
     out.errors.sort_by_key(|(p, _)| (p.file, p.line, p.col));
     out.errors.dedup();
     out
+}
+
+/// A PERFORMed ROUTINE changes its own items and what its CHANGES lists, comes back by itself, and
+/// isn't performed again before it has: its items are there once.
+fn routines(m: &Model, paras: &[Para], d: &Desugared, out: &mut Instrumented) {
+    for (ix, p) in paras.iter().enumerate() {
+        let Some(name) = d.performed.iter().find(|r| p.name == **r) else { continue };
+        let inner = format!("{}--", name);
+        for q in paras.iter().filter(|q| q.name == *name || q.name.starts_with(&inner)) {
+            each(&q.body, &mut |s| {
+                if matches!(s.stmt, Stmt::GoTo { .. }) {
+                    out.errors.push((s.pos, format!("GO TO doesn't work in ROUTINE {}, which is PERFORMed", name)));
+                }
+            });
+        }
+        let mut todo = vec![ix];
+        let mut seen = HashSet::new();
+        while let Some(k) = todo.pop() {
+            each(&paras[k].body, &mut |s| {
+                if let Stmt::Perform { target: Some(t), .. } = &s.stmt {
+                    let Some(a) = paras.iter().position(|q| q.name == t.from) else { return };
+                    let b = t.thru.as_ref().and_then(|t| paras.iter().position(|q| q.name == *t)).unwrap_or(a);
+                    for n in a..=b.max(a) {
+                        if n == ix {
+                            out.errors.push((s.pos, format!("ROUTINE {} performs itself here; its data is there only once", name)));
+                        }
+                        if seen.insert(n) {
+                            todo.push(n);
+                        }
+                    }
+                }
+            });
+        }
+        if out.contracts.get(&ix).map(|c| c.changes.is_some()).unwrap_or(false) {
+            continue;
+        }
+        let mut w = BTreeSet::new();
+        all_writes(m, paras, &p.body, &mut HashSet::from([ix]), &mut w);
+        let extra: Vec<String> =
+            w.iter().filter_map(|&i| m.items[i].name.clone()).filter(|n| !n.contains("CPP-") && !d.owned(n)).collect();
+        if !extra.is_empty() {
+            out.errors.push((p.pos, format!("ROUTINE {} changes {}, which isn't its own: say so with CHANGES", name, extra.join(", "))));
+        }
+    }
+}
+
+/// `R--X`, a ROUTINE's or MODULE's own item, as people know it: `X IN R`.
+pub fn plain(s: &str) -> String {
+    let mut out = String::new();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    let mut rest = s;
+    while let Some(a) = rest.find(word) {
+        let b = rest[a..].find(|c| !word(c)).map_or(rest.len(), |n| a + n);
+        out += &rest[..a];
+        match rest[a..b].split_once("--") {
+            Some((r, x)) if !r.is_empty() && !x.is_empty() => out += &format!("{} IN {}", x, r),
+            _ => out += &rest[a..b],
+        }
+        rest = &rest[b..];
+    }
+    out + rest
 }
 
 /// Every statement, nested ones included.
@@ -1212,7 +1282,7 @@ impl Weaver<'_> {
             let f = f.rsplit(['/', '\\']).next().unwrap_or(f);
             let mut s = format!("panic: {}:{}: {}", f, c.pos.line, c.what);
             for i in &c.shown {
-                items.push(text(format!("{} ({} is ", s, printer::ident(i))));
+                items.push(text(format!("{} ({} is ", s, plain(&printer::ident(i)))));
                 items.push(Operand::Ident { ident: i.clone() });
                 s = ")".into();
             }

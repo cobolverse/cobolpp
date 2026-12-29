@@ -9,6 +9,7 @@
 //! | `01 W WAIT-GROUP`                     | `01 W PIC S9(9) COMP-5 VALUE 0`                  |
 //! | `ROUTINE R. ... END ROUTINE R.`       | `CPP-R-R SECTION.`, locals renamed `R--X (CPP-SELF)` |
 //! | `GO ROUTINE R USING a b`              | `CALL "CPP:GO:R" USING a b`                      |
+//! | `PERFORM R USING a RETURNING b`       | `MOVE a TO R--P  PERFORM R  MOVE R--Q TO b`; R is a paragraph |
 //! | `SEND v TO C`                         | `MOVE v TO stage` + `CALL "CPP:SEND:C" USING stage` |
 //! | `RECEIVE C INTO x ON CLOSED ...`      | `CALL "CPP:RECV:C" USING x ON EXCEPTION ...`     |
 //! | `CLOSE C`                             | `CALL "CPP:CLOSE:C"`                             |
@@ -91,6 +92,8 @@ pub struct Desugared {
     pub claims: Vec<(String, Pos, String)>,
     /// Names of the MATCHes without WHEN OTHER, in marker order.
     pub nocase: Vec<String>,
+    /// ROUTINEs that are PERFORMed: paragraphs that keep their own data in items called `NAME--ITEM`.
+    pub performed: Vec<String>,
     /// `CALL p AS I`: (position of the CALL, interface).
     pub iface_calls: Vec<(Pos, String)>,
 }
@@ -302,12 +305,20 @@ struct RoutineSrc {
     pos: Pos,
     data: Vec<Token>,
     using: Vec<String>,
+    returning: Vec<String>,
     body: Vec<Token>,
+}
+
+/// A PERFORMed ROUTINE, for those who perform it: its parameters and results, renamed.
+struct Callee {
+    takes: Vec<String>,
+    gives: Vec<String>,
 }
 
 struct Ctx<'a> {
     channels: &'a HashMap<String, Channel>,
     routines: &'a HashSet<String>,
+    performed: &'a HashMap<String, Callee>,
     unions: &'a HashMap<String, Union>,
     conds: &'a HashMap<String, Vec<String>>,
     waitgroups: &'a HashSet<String>,
@@ -454,21 +465,20 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             // split: [DATA DIVISION.] [xxx-STORAGE SECTION.] entries PROCEDURE DIVISION [USING ...]. body
             let pdi = (0..inner.len().saturating_sub(1))
                 .find(|&k| w(&inner[k], "PROCEDURE") && w(&inner[k + 1], "DIVISION"));
-            let (data, using, body) = match pdi {
+            let (data, mut using, body) = match pdi {
                 Some(k) => {
                     let hend = (k..inner.len())
                         .find(|&m| inner[m].kind == TokKind::Period)
                         .unwrap_or(inner.len() - 1);
                     let mut using = vec![];
                     let mut m = k + 2;
-                    if word_at(inner, m, "USING") {
-                        m += 1;
+                    if word_at(inner, m, "USING") || word_at(inner, m, "RETURNING") {
                         while m < hend {
                             let t = &inner[m];
                             if t.kind == TokKind::Word
                                 && !matches!(
                                     t.up.as_str(),
-                                    "BY" | "VALUE" | "REFERENCE" | "CONTENT"
+                                    "USING" | "BY" | "VALUE" | "REFERENCE" | "CONTENT"
                                 )
                             {
                                 using.push(t.up.clone());
@@ -518,6 +528,10 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                 }
                 None => (vec![], vec![], inner.to_vec()),
             };
+            let returning = match using.iter().position(|u| u == "RETURNING") {
+                Some(k) => using.split_off(k).split_off(1),
+                None => vec![],
+            };
             rsrc.push(RoutineSrc {
                 module: kw == "MODULE",
                 exports,
@@ -525,6 +539,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
                 pos,
                 data,
                 using,
+                returning,
                 body,
             });
             i = end;
@@ -537,6 +552,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
 
     // ---- modules: X IN MODULE becomes MODULE--X everywhere
     let (msrc, rsrc): (Vec<RoutineSrc>, Vec<RoutineSrc>) = rsrc.into_iter().partition(|r| r.module);
+    let (started, performed) = performed(&main_body, &rsrc, &msrc, &tpl_procs, &mut out.diagnostics);
     let mods: HashMap<String, ModInfo> =
         msrc.iter().map(|m| (m.name.clone(), mod_info(m))).collect();
     let mut qd = vec![];
@@ -862,9 +878,12 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         declared.extend(entries(d).iter().filter_map(|&(s, _)| entry_name(d, s)));
     }
     let routine_names: HashSet<String> = rsrc.iter().map(|r| r.name.clone()).collect();
+    let (fsrc, rsrc): (Vec<RoutineSrc>, Vec<RoutineSrc>) =
+        rsrc.into_iter().partition(|r| performed.contains_key(&r.name) && !started.contains(&r.name));
     let mut ctx = Ctx {
         channels: &channels,
         routines: &routine_names,
+        performed: &performed,
         unions: &unions,
         conds: &conds,
         waitgroups: &waitgroups,
@@ -1003,6 +1022,39 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             });
         }
     }
+
+    // ---- routines that are PERFORMed: a paragraph, and items under ROUTINE--NAME
+    for f in fsrc {
+        out.performed.push(f.name.clone());
+        let mut body = own_body(&f, &mut ctx.diags);
+        let mi = mod_info(&f);
+        let at = after_claims(&body);
+        body.splice(at..at, fresh(&f));
+        let fbefore = ctx.fstrings.len();
+        let blocking = std::mem::take(&mut ctx.blocking);
+        let body = mask(&body, &mut ctx);
+        if ctx.blocking {
+            ctx.err(f.pos, format!("ROUTINE {} is PERFORMed, so it can't SEND, RECEIVE, SELECT, WAIT or YIELD", f.name));
+        }
+        ctx.blocking = blocking;
+        let mut data = f.data.clone();
+        for (st, _) in entries(&data) {
+            if is_level(&data[st]) == Some(77) {
+                data[st] = gen("01", data[st].pos).remove(0);
+            }
+        }
+        // what masking declared (CPP-OLD-1, ...) is already in no one's way
+        global_decls.extend(std::mem::take(&mut ctx.decls).into_iter().map(|t| {
+            if mi.names.contains(&t.up) { Token { text: scoped(&f.name, &t.up), up: scoped(&f.name, &t.up), ..t } } else { t }
+        }));
+        let rn = Renamer { routine: &f.name, names: &mi.names, indexes: &mi.indexes, paras: &mi.paras };
+        global_decls.extend(rn.apply(&data, false));
+        module_toks.extend(gen(&format!("CPP-M-{} SECTION. {}.", f.name, f.name), f.pos));
+        module_toks.extend(rn.apply(&body, false));
+        for s in &mut ctx.fstrings[fbefore..] {
+            holes_map(s, |t| rn.apply(&qualify(t, &mods, None, &mut qd), false));
+        }
+    }
     ctx.diags.extend(qd);
 
     // ---- assemble
@@ -1050,6 +1102,15 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     out.unions = union_order.iter().map(|n| unions[n].clone()).collect();
     out.routines = routine_out;
     out
+}
+
+impl Desugared {
+    /// Is this item a PERFORMed ROUTINE's own?
+    pub fn owned(&self, item: &str) -> bool {
+        let own = |r: &str| item.strip_prefix(r).is_some_and(|x| x.starts_with("--"));
+        // scoped() shortens the longest names
+        self.performed.iter().any(|r| own(r) || own(&r[..r.len().min(20)]))
+    }
 }
 
 enum Insert {
@@ -1608,6 +1669,59 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 ctx.claims.push((c.to_string(), pos, text));
                 i = e;
             }
+            "PERFORM" if t.get(i + 1).map(|y| ctx.performed.contains_key(&y.up)).unwrap_or(false) => {
+                let name = t[i + 1].up.clone();
+                let c = &ctx.performed[&name];
+                let mut e = i + 2;
+                let mut args = vec![];
+                if word_at(t, e, "USING") {
+                    e += 1;
+                    while let Some(n) = arg_end(t, e) {
+                        args.push(t[e..n].to_vec());
+                        e = n;
+                    }
+                }
+                let mut back = vec![];
+                if word_at(t, e, "RETURNING") || word_at(t, e, "GIVING") {
+                    e += 1;
+                    while let Some(n) = arg_end(t, e).filter(|_| t[e].kind == TokKind::Word) {
+                        back.push(t[e..n].to_vec());
+                        e = n;
+                    }
+                }
+                let after = t.get(e).map(|y| y.up.as_str()).unwrap_or("");
+                let problem = if ["UNTIL", "VARYING", "TIMES", "WITH", "TEST", "THRU", "THROUGH", "FOREVER"].contains(&after)
+                    || matches!(t.get(e), Some(y) if y.kind == TokKind::Literal)
+                {
+                    Some(format!("PERFORM {} runs a ROUTINE once; put it inside PERFORM ... END-PERFORM", name))
+                } else if args.len() != c.takes.len() {
+                    Some(format!("PERFORM {} passes {} values; it takes {}{}", name, args.len(), c.takes.len(),
+                        if args.len() < c.takes.len() { " (an item with an expression in parentheses after it is read as a subscript)" } else { "" }))
+                } else if back.len() > c.gives.len() || (back.is_empty() && !c.gives.is_empty()) {
+                    Some(format!("PERFORM {} has RETURNING for {} items; it gives {}", name, back.len(), c.gives.len()))
+                } else {
+                    None
+                };
+                for (a, p) in args.iter().zip(&c.takes) {
+                    if a[0].kind == TokKind::LParen {
+                        out.extend(gen(&format!("COMPUTE {} =", p), pos));
+                        out.extend(a.iter().cloned());
+                    } else {
+                        out.extend(gen("MOVE", pos));
+                        out.extend(a.iter().cloned());
+                        out.extend(gen(&format!("TO {}", p), pos));
+                    }
+                }
+                out.extend(gen(&format!("PERFORM {}", name), pos));
+                for (b, r) in back.iter().zip(&c.gives) {
+                    out.extend(gen(&format!("MOVE {} TO", r), pos));
+                    out.extend(b.iter().cloned());
+                }
+                if let Some(p) = problem {
+                    ctx.err(pos, p);
+                }
+                i = e.max(i + 2);
+            }
             "GO" if word_at(t, i + 1, "ROUTINE") => {
                 let r = t.get(i + 2).map(|y| y.up.clone()).unwrap_or_default();
                 if !ctx.routines.contains(&r) {
@@ -1722,6 +1836,176 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
 }
 
 /// `SEND value TO channel`: (value tokens, channel, end index).
+fn callee(r: &RoutineSrc) -> Callee {
+    let own = |v: &[String]| v.iter().map(|n| scoped(&r.name, n)).collect();
+    Callee { takes: own(&r.using), gives: own(&r.returning) }
+}
+
+/// The ROUTINEs that GO ROUTINE starts, and those that are PERFORMed.
+fn performed(
+    main: &[Token],
+    routines: &[RoutineSrc],
+    modules: &[RoutineSrc],
+    templates: &[Token],
+    diags: &mut Vec<Diagnostic>,
+) -> (HashSet<String>, HashMap<String, Callee>) {
+    let mut started = HashSet::new();
+    let mut callees = HashMap::new();
+    for t in [main, templates].into_iter().chain(routines.iter().chain(modules).map(|r| &r.body[..])) {
+        for k in 0..t.len() {
+            if w(&t[k], "GO") && word_at(t, k + 1, "ROUTINE") && k + 2 < t.len() {
+                started.insert(t[k + 2].up.clone());
+            }
+            let Some(r) = t.get(k + 1).filter(|_| w(&t[k], "PERFORM")).and_then(|n| routines.iter().find(|r| r.name == n.up)) else {
+                continue;
+            };
+            callees.insert(r.name.clone(), callee(r));
+        }
+    }
+    for r in routines {
+        // only PERFORM can use what it returns
+        if !r.returning.is_empty() {
+            callees.insert(r.name.clone(), callee(r));
+        }
+        let mut e = |m: String| diags.push(Diagnostic::error(r.pos, m));
+        if callees.contains_key(&r.name) {
+            if started.contains(&r.name) {
+                e(format!("ROUTINE {} is started with GO ROUTINE, so it can't have RETURNING or be PERFORMed; write two", r.name));
+            }
+            let top: Vec<String> = records(&r.data).into_iter().map(|x| x.0).collect();
+            for u in r.using.iter().chain(&r.returning).filter(|u| !top.contains(u)) {
+                e(format!("ROUTINE {}: {} must be a level 01 in its LOCAL-STORAGE", r.name, u));
+            }
+            if modules.iter().any(|m| m.name == r.name) {
+                e(format!("ROUTINE {} and MODULE {} need different names", r.name, r.name));
+            }
+        }
+    }
+    (started, callees)
+}
+
+/// The level 01 and 77 records of some data entries, each with its range of entries.
+fn records(d: &[Token]) -> Vec<(String, Vec<(usize, usize)>)> {
+    let mut v: Vec<(String, Vec<(usize, usize)>)> = vec![];
+    for (s, e) in entries(d) {
+        match (is_level(&d[s]), v.last_mut()) {
+            (Some(1 | 77 | 78), _) => v.push((entry_name(d, s).unwrap_or_default(), vec![(s, e)])),
+            (_, Some(r)) => r.1.push((s, e)),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// What gives a PERFORMed ROUTINE's own items their VALUEs again, as LOCAL-STORAGE promises.
+fn fresh(r: &RoutineSrc) -> Vec<Token> {
+    let d = &r.data;
+    let mut out = vec![];
+    for (name, es) in records(d) {
+        let (s, e) = es[0];
+        let has = |s: usize, e: usize, x: &str| (s..e).any(|k| w(&d[k], x));
+        if name.is_empty() || r.using.contains(&name) || is_level(&d[s]) == Some(78) || has(s, e, "CONSTANT") || has(s, e, "REDEFINES") {
+            continue;
+        }
+        // a MOVE for each VALUE where that means the same, which verify can follow
+        let mut moves = vec![];
+        let names: Vec<_> = es.iter().filter_map(|&(s, _)| entry_name(d, s)).collect();
+        let mut plain = names.iter().collect::<HashSet<_>>().len() == names.len();
+        for &(s, e) in es.iter().filter(|x| !matches!(is_level(&d[x.0]), Some(66 | 88))) {
+            let n = entry_name(d, s);
+            plain &= n.is_some();
+            let Some(v) = (s..e).find(|&k| w(&d[k], "VALUE")) else { continue };
+            let v = if word_at(d, v + 1, "IS") { v + 2 } else { v + 1 };
+            let end = (v..e).find(|&k| d[k].kind == TokKind::Period || (d[k].kind == TokKind::Word && LEVEL_CLAUSES.contains(&d[k].up.as_str()))).unwrap_or(e);
+            let pic = (s..e).find(|&k| w(&d[k], "PIC") || w(&d[k], "PICTURE")).map(|k| if word_at(d, k + 1, "IS") { k + 2 } else { k + 1 });
+            let simple = pic.map(|p| d[p].text.to_ascii_uppercase().chars().all(|c| "X9SV()0123456789".contains(c))).unwrap_or(false);
+            plain &= simple && v < end && !w(&d[v], "ALL");
+            if let Some(n) = n {
+                moves.extend(gen("MOVE", r.pos));
+                moves.extend(d[v..end].iter().cloned());
+                let of = if n == name { String::new() } else { format!(" OF {}", name) };
+                moves.extend(gen(&format!("TO {}{}", n, of), r.pos));
+            }
+        }
+        plain &= moves.is_empty() || !es.iter().any(|&(s, e)| has(s, e, "OCCURS"));
+        if !plain {
+            out.extend(gen(&format!("INITIALIZE {} WITH FILLER ALL TO VALUE THEN TO DEFAULT", name), r.pos));
+            continue;
+        }
+        if es.len() > 1 || moves.is_empty() {
+            out.extend(gen(&format!("INITIALIZE {}", name), r.pos));
+        }
+        out.extend(moves);
+    }
+    out
+}
+
+/// A PERFORMed ROUTINE's code: GOBACK goes back to the PERFORM. Its first
+/// paragraph header ends it, so nothing runs on into its paragraphs.
+fn own_body(r: &RoutineSrc, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
+    let paras = mod_info(r).paras;
+    let mut v = vec![];
+    let mut inside = false;
+    for (k, t) in r.body.iter().enumerate() {
+        let start = k == 0 || r.body[k - 1].kind == TokKind::Period;
+        if start && word_at(&r.body, k + 1, "SECTION") {
+            diags.push(Diagnostic::error(t.pos, "a ROUTINE has paragraphs, not sections"));
+        }
+        if start && paras.contains(&t.up) && period_at(&r.body, k + 1) {
+            if k == 0 {
+                diags.push(Diagnostic::error(t.pos, format!("ROUTINE {} starts with its statements, not with a paragraph", r.name)));
+            }
+            inside = true;
+        }
+        if w(t, "GOBACK") {
+            if inside {
+                diags.push(Diagnostic::error(t.pos, format!("GOBACK leaves ROUTINE {} from its first statements, not from a paragraph", r.name)));
+            }
+            v.extend(gen("EXIT PARAGRAPH", t.pos));
+        } else {
+            v.push(t.clone());
+        }
+    }
+    if v.last().map(|t| t.kind != TokKind::Period).unwrap_or(true) {
+        v.extend(gen("CONTINUE .", r.pos));
+    }
+    v
+}
+
+/// Where the statements after REQUIRES, ENSURES and CHANGES start.
+fn after_claims(t: &[Token]) -> usize {
+    let mut i = 0;
+    while i < t.len() && ["REQUIRES", "ENSURES", "CHANGES"].contains(&t[i].up.as_str()) {
+        i += 1;
+        while i < t.len() && t[i].kind != TokKind::Period && !CLAIMS.contains(&t[i].up.as_str()) && (!is_verb(&t[i]) || w(&t[i], "NOT")) {
+            i += 1;
+        }
+        if period_at(t, i) {
+            i += 1;
+        }
+    }
+    i
+}
+
+/// End of the value at `i` in PERFORM ... USING: a literal, an item, a function or `(expression)`.
+fn arg_end(t: &[Token], i: usize) -> Option<usize> {
+    let x = t.get(i)?;
+    match x.kind {
+        TokKind::LParen => Some(close_paren(t, i) + 1),
+        TokKind::Op if matches!(x.text.as_str(), "-" | "+") => Some(i + 2).filter(|&e| e <= t.len()),
+        TokKind::Word if x.up == "FUNCTION" => Some(ident_end(t, i + 1)),
+        TokKind::Word => {
+            let stop = is_verb(x)
+                || CLAIMS.contains(&x.up.as_str())
+                || x.up.starts_with("END-")
+                || ["RETURNING", "GIVING", "UNTIL", "VARYING", "TIMES", "WITH", "TEST", "THRU", "THROUGH", "FOREVER", "AT", "ON", "INVALID"].contains(&x.up.as_str());
+            (!stop).then(|| ident_end(t, i))
+        }
+        TokKind::Period | TokKind::RParen | TokKind::Colon | TokKind::Op => None,
+        _ => Some(i + 1),
+    }
+}
+
 fn send_parts(t: &[Token], i: usize) -> (Vec<Token>, String, usize) {
     let mut d = 0i32;
     let mut j = i + 1;
