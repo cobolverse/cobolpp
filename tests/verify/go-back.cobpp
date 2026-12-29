@@ -1,0 +1,13 @@
+      *> A GO TO backwards isn't analysed: then nothing counts as proved.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. GO-BACK IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+       MAIN.
+           ASSERT A = 1.
+       AGAIN.
+           ADD 1 TO A
+           IF A < 10 GO TO AGAIN END-IF
+           STOP RUN.

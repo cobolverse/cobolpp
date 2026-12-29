@@ -1,0 +1,11 @@
+      *> What GnuCOBOL does here depends on the order it works in.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BAD IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3) VALUE 1.
+       01 B PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+           ADD A TO A B
+           ADD 1 TO A A
+           STOP RUN.

@@ -1,7 +1,7 @@
 # What COBOL could borrow next
 
 Ranked by how much each would change everyday COBOL, against how well it fits a language whose
-storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Six
+storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Eight
 are in COBOL++ now.
 
 | # | Feature | From | Status |
@@ -12,6 +12,8 @@ are in COBOL++ now.
 | 4 | Modules and namespaces | Go packages, Rust modules | done |
 | 5 | Interfaces checked at CALL | Go, Java | done |
 | 6 | Generic copybooks | C++ templates, Rust generics | done |
+| | Strict programs: nothing lost silently | Ada, Rust | done |
+| | Contracts and a verifier | Eiffel, Dafny, SPARK | done |
 | 7 | `DEFER` | Go, Zig | next |
 | 8 | Error propagation (`?`) | Rust, Swift | next |
 | 9 | Timers in `SELECT` | Go | next |
@@ -50,6 +52,12 @@ are in COBOL++ now.
    text: the element layout has to be declared again for every use. `COPY STACK OF WS-ORDER` passes
    a record as the type, `LIKE` copies its layout, and the template's PROCEDURE part brings the
    operations, so one STACK or QUEUE copybook serves every record.
+- **Strict programs.** The mistakes COBOL is known for are silent: lost high digits, cut text, a
+  subscript past its table. Every one can be seen at the statement where it happens, so a strict
+  program stops there. The checks are plain COBOL (an IF, ON SIZE ERROR), so nothing else changes.
+- **Contracts and a verifier.** COBOL suits proof better than most languages: no pointers in ordinary
+  code, no heap, exact decimals, tables of a fixed size. `CHANGES` also names what a paragraph may
+  touch, which is the information global data hides. What Z3 proves needs no check at run time.
 
 ## Next
 

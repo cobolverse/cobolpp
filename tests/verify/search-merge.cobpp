@@ -1,0 +1,19 @@
+      *> SEARCH may find an entry or not; both ways count afterwards.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SEARCH-MERGE IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 M.
+          05 ROW OCCURS 3 INDEXED BY IX.
+             10 CELL PIC 9(2) VALUE 3.
+       PROCEDURE DIVISION.
+       MAIN.
+           SET IX TO 1
+           SEARCH ROW
+               AT END
+                   MOVE 0 TO CELL (1)
+               WHEN CELL (IX) = 3
+                   CONTINUE
+           END-SEARCH
+           ASSERT CELL (1) = 0
+           STOP RUN.

@@ -1,0 +1,25 @@
+      *> INVARIANT holds where each round starts, after the condition.
+      *> The second one doesn't, and the last loop never ends.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. INVARIANT IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 I PIC 9(3).
+       01 N PIC 9(3) VALUE 0.
+       PROCEDURE DIVISION.
+       MAIN.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 9
+               INVARIANT I <= 9 AND N = 2 * (I - 1)
+               DECREASES 10 - I
+               ADD 2 TO N
+           END-PERFORM
+           ASSERT N = 18
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 9
+               INVARIANT N < 20
+               ADD 1 TO N
+           END-PERFORM
+           PERFORM UNTIL N = 0
+               DECREASES N
+               CONTINUE
+           END-PERFORM
+           STOP RUN.

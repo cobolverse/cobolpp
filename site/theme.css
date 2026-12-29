@@ -18,8 +18,13 @@
 .play { background: #fff6e4; }
 .play .pane { height: 34rem; }
 .play .cols { gap: 1.2rem; margin-top: 1rem; }
+#out.wrapped { white-space: pre-wrap; }
 #said { font-family: var(--mono); font-size: .92rem; max-width: none; min-height: 3em; overflow-wrap: anywhere; }
 #said.bad { background: var(--mark); padding: .7rem 1rem; border-radius: var(--r); white-space: pre-wrap; }
 td, th { border-color: #0d1f2b55; }
 td code { background: none; padding: 0; font-size: .92rem; }
 @media (max-width: 860px) { .play .pane { height: 24rem; } .belt svg { min-width: 640px; } .belt .wrap { overflow-x: auto; } }
+.dark { background: #0d1f2b; color: #fff; }
+.dark a { color: #ffb196; }
+.dark code { background: #16384a; color: #fff; }
+.dark .pane { height: auto; align-self: start; color: var(--code-fg); }

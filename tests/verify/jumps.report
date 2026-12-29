@@ -1,0 +1,6 @@
+tests/verify/jumps.cobpp:12: ruled out: A PIC 9(3) doesn't hold a number
+tests/verify/jumps.cobpp:13: ruled out: A PIC 9(3) doesn't hold a number
+tests/verify/jumps.cobpp:15: ruled out: ASSERT B <= 100 doesn't hold
+tests/verify/jumps.cobpp:16: can happen: ASSERT B <= 99 doesn't hold
+    B = 100
+4 checks: 3 proved, 1 fail, 0 not proved, 0 never reached

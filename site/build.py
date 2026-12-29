@@ -2,7 +2,8 @@
 """Build the GitHub Pages site: python3 site/build.py [--out _site]
 
 Compiles cobolpp itself to WebAssembly (site/wasm) and copies the page. The programs are
-examples/, and their output is the .out file `cargo test` compares with a real run.
+examples/, their output is the .out file and what `cobolpp verify` says is the .report file
+that `cargo test` compares with a real run.
 Needs Rust with the wasm32-unknown-unknown target.
 """
 import argparse
@@ -15,7 +16,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 PAGE = ["index.html", "kit.css", "theme.css", "kit.js", "app.js", "fonts"]
 PROGRAMS = [("producer-consumer", "Producer and consumer"), ("select", "SELECT"), ("fan-out", "Four workers"),
-            ("deadlock", "Deadlock"), ("shapes", "Tagged unions and MATCH"), ("generics/orders", "Generic stack and queue")]
+            ("deadlock", "Deadlock"), ("shapes", "Tagged unions and MATCH"), ("generics/orders", "Generic stack and queue"),
+            ("strict/payroll", "Strict: an overflow, caught"), ("strict/transfer", "Strict: transfers, proved"),
+            ("strict/search", "Strict: binary search, proved")]
 
 
 def main():
@@ -36,8 +39,10 @@ def main():
     for name, title in PROGRAMS:
         path = ROOT / "examples" / f"{name}.cobpp"
         books = {p.stem.upper(): p.read_text() for p in path.parent.glob("*.cpy")} if "/" in name else {}
+        report = path.with_suffix(".report")
         programs.append({"title": title, "file": path.name, "source": path.read_text(), "copybooks": books,
-                         "output": path.with_suffix(".out").read_text()})
+                         "output": path.with_suffix(".out").read_text(),
+                         "report": report.read_text().replace(f"{path.relative_to(ROOT)}:", "line ") if report.exists() else ""})
     (out / "data/site.json").write_text(json.dumps({"commit": commit, "programs": programs}))
     print(f"built {out}")
 

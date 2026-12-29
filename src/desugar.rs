@@ -85,6 +85,12 @@ pub struct Desugared {
     pub interfaces: Vec<Interface>,
     /// `PROGRAM-ID. X IMPLEMENTS I`: (interface, where).
     pub implements: Vec<(String, Pos)>,
+    /// `PROGRAM-ID. X IS STRICT`: nothing goes wrong quietly.
+    pub strict: bool,
+    /// `REQUIRES`, `ENSURES`, `INVARIANT`, `DECREASES`, `ASSERT`: (which, where, as written), in marker order.
+    pub claims: Vec<(String, Pos, String)>,
+    /// Names of the MATCHes without WHEN OTHER, in marker order.
+    pub nocase: Vec<String>,
     /// `CALL p AS I`: (position of the CALL, interface).
     pub iface_calls: Vec<(Pos, String)>,
 }
@@ -314,6 +320,10 @@ struct Ctx<'a> {
     decls: Vec<Token>,
     blocking: bool,
     fstrings: Vec<FString>,
+    claims: Vec<(String, Pos, String)>,
+    nocase: Vec<String>,
+    /// Every declared data name: CHANGES can still be one.
+    declared: &'a HashSet<String>,
 }
 
 impl<'a> Ctx<'a> {
@@ -329,9 +339,36 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// Words that start a claim about the program.
+const CLAIMS: &[&str] = &["REQUIRES", "ENSURES", "INVARIANT", "DECREASES", "ASSERT", "CHANGES"];
+
+/// `PROGRAM-ID. X IS STRICT.`: takes STRICT out of the tokens.
+fn take_strict(toks: &mut Vec<Token>) -> bool {
+    let Some(p) = toks.iter().position(|t| w(t, "PROGRAM-ID")) else {
+        return false;
+    };
+    let from = if period_at(toks, p + 1) { p + 2 } else { p + 1 };
+    let mut k = from + 1;
+    while k < toks.len() && toks[k].kind != TokKind::Period {
+        if w(&toks[k], "STRICT") {
+            toks.remove(k);
+            if k > from + 1
+                && w(&toks[k - 1], "IS")
+                && (period_at(toks, k) || word_at(toks, k, "IMPLEMENTS"))
+            {
+                toks.remove(k - 1);
+            }
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
 pub fn run(toks: Vec<Token>) -> Desugared {
     let mut out = Desugared::default();
-    let (toks, tpl_procs) = templates(toks, &mut out.diagnostics);
+    let (mut toks, tpl_procs) = templates(toks, &mut out.diagnostics);
+    out.strict = take_strict(&mut toks);
     for t in &toks {
         if t.kind == TokKind::Word && t.up.starts_with("CPP-") {
             out.diagnostics.push(Diagnostic::error(
@@ -820,6 +857,10 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         }
     }
 
+    let mut declared: HashSet<String> = HashSet::new();
+    for d in std::iter::once(&data).chain(rsrc.iter().chain(&msrc).map(|r| &r.data)) {
+        declared.extend(entries(d).iter().filter_map(|&(s, _)| entry_name(d, s)));
+    }
     let routine_names: HashSet<String> = rsrc.iter().map(|r| r.name.clone()).collect();
     let mut ctx = Ctx {
         channels: &channels,
@@ -835,9 +876,13 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         decls: vec![],
         blocking: false,
         fstrings: vec![],
+        claims: vec![],
+        nocase: vec![],
+        declared: &declared,
     };
     let first_pos = toks.first().map(|t| t.pos).unwrap_or_default();
     let main_masked = mask(&main_body, &mut ctx);
+    let tpl_procs = mask(&tpl_procs, &mut ctx);
     let mut qd = vec![];
     for f in &mut ctx.fstrings {
         holes_map(f, |t| qualify(t, &mods, None, &mut qd));
@@ -998,6 +1043,8 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     out.concurrent = ctx.blocking || !rsrc.is_empty() || !channels.is_empty();
     out.diagnostics.extend(ctx.diags);
     out.fstrings = ctx.fstrings;
+    out.claims = ctx.claims;
+    out.nocase = ctx.nocase;
     out.tokens = tokens;
     out.channels = chan_order.iter().map(|n| channels[n].clone()).collect();
     out.unions = union_order.iter().map(|n| unions[n].clone()).collect();
@@ -1356,11 +1403,13 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                             };
                             out.extend(gen(
                                 &format!(
-                                    "WHEN OTHER DISPLAY \"panic: MATCH {}: no case for \" {} UPON SYSERR MOVE 2 TO RETURN-CODE STOP RUN",
-                                    name, shown
+                                    "WHEN OTHER CALL \"CPP:NOCASE:{}\" USING {}",
+                                    ctx.nocase.len(),
+                                    shown
                                 ),
                                 p,
                             ));
+                            ctx.nocase.push(name.clone());
                         }
                     }
                     _ => ctx.err(pos, "END-MATCH without MATCH"),
@@ -1479,6 +1528,85 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 } else {
                     i = j;
                 }
+            }
+            "CHANGES" if !ctx.declared.contains("CHANGES") => {
+                let mut e = i + 1;
+                while e < t.len()
+                    && t[e].kind != TokKind::Period
+                    && !is_verb(&t[e])
+                    && !CLAIMS.contains(&t[e].up.as_str())
+                {
+                    e += 1;
+                }
+                out.extend(gen("CALL \"CPP:CHANGES\"", pos));
+                if !(e == i + 2 && word_at(t, i + 1, "NOTHING")) {
+                    if e == i + 1 {
+                        ctx.err(pos, "CHANGES needs data names, or NOTHING");
+                    }
+                    out.extend(gen("USING", pos));
+                    out.extend(t[i + 1..e].iter().cloned());
+                }
+                i = e;
+            }
+            c if CLAIMS.contains(&c) && !ctx.declared.contains(c) => {
+                let mut e = i + 1;
+                while e < t.len()
+                    && t[e].kind != TokKind::Period
+                    && !CLAIMS.contains(&t[e].up.as_str())
+                    && (!is_verb(&t[e])
+                        || (w(&t[e], "NOT")
+                            && !["AT", "ON", "INVALID", "END", "SIZE", "OVERFLOW", "EXCEPTION"]
+                                .iter()
+                                .any(|n| word_at(t, e + 1, n))))
+                {
+                    e += 1;
+                }
+                if e == i + 1 {
+                    let what = if c == "DECREASES" { "an expression" } else { "a condition" };
+                    ctx.err(pos, format!("{} needs {}", c, what));
+                    i = e;
+                    continue;
+                }
+                let n = ctx.claims.len();
+                // OLD X is X as the paragraph began, kept in an item of its own
+                let mut claim = vec![];
+                let mut k = i + 1;
+                while k < e {
+                    if w(&t[k], "OLD")
+                        && !ctx.declared.contains("OLD")
+                        && k + 1 < e
+                        && t[k + 1].kind == TokKind::Word
+                    {
+                        if c != "ENSURES" {
+                            ctx.err(t[k].pos, format!("OLD only means something in ENSURES, not in {}", c));
+                        }
+                        let m = ident_end(t, k + 1).min(e);
+                        ctx.sites += 1;
+                        let name = format!("CPP-OLD-{}", ctx.sites);
+                        ctx.decls.extend(gen(&format!("01 {} LIKE {}.", name, t[k + 1].up), pos));
+                        out.extend(gen("MOVE", pos));
+                        out.extend(t[k + 1..m].iter().cloned());
+                        out.extend(gen(&format!("TO {}", name), pos));
+                        claim.extend(gen(&name, t[k].pos));
+                        k = m;
+                        continue;
+                    }
+                    claim.push(t[k].clone());
+                    k += 1;
+                }
+                out.extend(gen("IF", pos));
+                if c == "DECREASES" {
+                    ctx.decls.extend(gen(&format!("01 CPP-DEC-{} PIC S9(18) COMP-5.", n), pos));
+                    out.extend(gen("(", pos));
+                    out.extend(claim);
+                    out.extend(gen(&format!(") <> CPP-DEC-{}", n), pos));
+                } else {
+                    out.extend(claim);
+                }
+                out.extend(gen(&format!("CALL \"CPP:CLAIM:{}\" END-IF", n), pos));
+                let text = render(&t[i + 1..e]).split_whitespace().collect::<Vec<_>>().join(" ").replace("( ", "(").replace(" )", ")");
+                ctx.claims.push((c.to_string(), pos, text));
+                i = e;
             }
             "GO" if word_at(t, i + 1, "ROUTINE") => {
                 let r = t.get(i + 2).map(|y| y.up.clone()).unwrap_or_default();

@@ -1,0 +1,18 @@
+      *> A field with level 88s has its full length.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. LEVEL-88 IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 STATE PIC X.
+          88 OPENED VALUE "O".
+          88 CLOSED VALUE "C" "X".
+       01 N PIC 9(2) VALUE 40.
+          88 IN-RANGE VALUE 1 THRU 40.
+       PROCEDURE DIVISION.
+       MAIN.
+           SET CLOSED TO TRUE
+           ASSERT STATE = "C" AND CLOSED AND NOT OPENED
+           ASSERT IN-RANGE
+           ADD 1 TO N
+           ASSERT NOT IN-RANGE
+           STOP RUN.

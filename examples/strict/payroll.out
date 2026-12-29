@@ -1,0 +1,3 @@
+--- stderr
+panic: payroll.cobpp:20: TOTAL PIC 9(5)V99 can't hold the result
+--- exit 2

@@ -1,0 +1,16 @@
+      *> ENSURES can't hold for a paragraph that jumps away.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BAD IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+       MAIN.
+           PERFORM CHECK-IT
+           STOP RUN.
+       CHECK-IT.
+           ENSURES A > 0.
+           GO TO ELSEWHERE.
+       ELSEWHERE.
+           INVARIANT A > 0
+           CONTINUE.

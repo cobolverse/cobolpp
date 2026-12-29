@@ -1,0 +1,7 @@
+tests/verify/rounding.cobpp:10: ruled out: B PIC S9(3) can't hold the result
+tests/verify/rounding.cobpp:11: ruled out: ASSERT B = 4 doesn't hold
+tests/verify/rounding.cobpp:13: ruled out: B PIC S9(3) can't hold the result
+tests/verify/rounding.cobpp:14: ruled out: ASSERT B = -4 doesn't hold
+tests/verify/rounding.cobpp:15: ruled out: B PIC S9(3) can't hold the result
+tests/verify/rounding.cobpp:16: ruled out: ASSERT B = -3 doesn't hold
+6 checks: 6 proved, 0 fail, 0 not proved, 0 never reached

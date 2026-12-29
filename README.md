@@ -3,7 +3,8 @@
 **[cobolverse.github.io/cobolpp](https://cobolverse.github.io/cobolpp/)**: translate COBOL++ in the page.
 
 Go's goroutines, channels and `select`, tagged unions with an exhaustive `MATCH`, f-strings,
-modules with private names, interfaces checked at CALL, and generic copybooks, for COBOL. `cobolpp` translates COBOL++ to plain COBOL that GnuCOBOL compiles: no runtime library,
+modules with private names, interfaces checked at CALL, generic copybooks, and strict programs with
+contracts that a solver can prove, for COBOL. `cobolpp` translates COBOL++ to plain COBOL that GnuCOBOL compiles: no runtime library,
 no C, no threads. It is built on [cobfront](https://github.com/cobolverse/cobfront), which reads the
 source (COPY ... REPLACING included), parses the result and prints the output.
 
@@ -42,6 +43,7 @@ cargo install --git https://github.com/cobolverse/cobolpp
 cobolpp prog.cobpp -o prog.cob        # translate; then cobc -x prog.cob
 cobolpp run prog.cobpp                # translate, compile and run
 cobolpp check prog.cobpp              # errors only
+cobolpp verify prog.cobpp             # prove what it can about a strict program (needs z3)
 ```
 
 `-I DIR` adds a copybook directory. `--max-routines N` (default 64, main included) and
@@ -253,6 +255,100 @@ nothing new is needed to write it. Everything REPLACING does still works; on top
 
 See [examples/generics](examples/generics) (a stack and a queue, each used for two types).
 
+## Strict programs and contracts
+
+COBOL's weak spot is what it doesn't say: `MOVE 1234 TO A-PIC-99` keeps 34, `ADD` drops the high
+digit, a subscript past the table reads whatever is next to it, and the program ends with return
+code 0. `IS STRICT` turns those into a stop:
+
+```cobol
+       PROGRAM-ID. PAYROLL IS STRICT.
+```
+```
+panic: payroll.cobpp:20: TOTAL PIC 9(5)V99 can't hold the result
+```
+
+A strict program checks, at the statement where it happens and with return code 2:
+
+- arithmetic whose result doesn't fit its item, or is negative in an item without a sign (unless you wrote
+  ON SIZE ERROR), and division by zero;
+- a numeric MOVE that loses digits before the decimal point or the sign, and a text MOVE that cuts off text;
+- subscripts, reference modification and OCCURS DEPENDING ON;
+- numeric items that don't hold a number when they are used;
+- fields of a tagged union's variant when the tag says another one;
+- STRING and UNSTRING without ON OVERFLOW that overflow.
+
+Items without a VALUE start as zeros or spaces. Statements whose result depends on the order the
+compiler works in, such as `ADD A TO A B`, are refused. `cobolpp --strict` treats any program as strict.
+
+Contracts say what the program is meant to do. They are checked at run time in every program that has them:
+
+```cobol
+       MOVE-MONEY.
+           ENSURES CHECKING + SAVINGS = OLD CHECKING + OLD SAVINGS
+           CHANGES CHECKING, SAVINGS, OUTCOME.
+           ...
+           PERFORM UNTIL LOW >= HIGH
+               INVARIANT LOW >= 1 AND HIGH <= 501
+               DECREASES HIGH - LOW
+```
+
+| | |
+|---|---|
+| `REQUIRES cond` | at the start of a paragraph: true whenever it is performed |
+| `ENSURES cond` | true whenever it ends; `OLD X` is X as it was at the start |
+| `CHANGES a, b` | the only items it, and what it performs, may change (an error in translation otherwise) |
+| `INVARIANT cond` | at the start of a loop's body: true each time a round starts |
+| `DECREASES expr` | never below zero when a round starts, and smaller each time, so the loop ends |
+| `ASSERT cond` | true here |
+
+### `cobolpp verify`
+
+`cobolpp verify` tries to prove that each of those checks can never fail, with the
+[Z3](https://github.com/Z3Prover/z3) solver (`apt install z3`), for every input:
+
+```
+$ cobolpp verify examples/strict/payroll.cobpp
+examples/strict/payroll.cobpp:20: not ruled out: TOTAL PIC 9(5)V99 can't hold the result
+    TOTAL = 95920.00, PAY = 4080.00
+4 checks: 3 proved, 0 fail, 1 not proved, 0 never reached (Z3 version 4.8.12 - 64 bit, 43 questions)
+```
+
+It says *can happen* when it has a run that gets there, and *not ruled out* when it only failed to
+prove it: the values shown fit what it knows, but the program may never have them. `-v` lists the
+proved checks too, `--json` is for tools, and the exit code is 0 only when everything is proved.
+`verify -o OUT.cob`, or `--leave-out` when translating or running, writes COBOL without the proved
+checks; the others stay in. Without it, every check stays.
+
+Each paragraph with a contract is proved once on its own, and its callers rely on the contract; without
+one, it is followed from each PERFORM. Simple loop invariants are guessed, so many loops need none:
+the stack and queue in [examples/generics](examples/generics) prove without a word added. In
+[examples/strict](examples/strict), [transfer](examples/strict/transfer.cobpp) and
+[search](examples/strict/search.cobpp) (a binary search) are proved completely, and
+[payroll](examples/strict/payroll.cobpp) has a real bug. The `.report` next to each is what verify says.
+
+The idea of a language with its verifier built in, contracts first, comes from Anthropic's
+[rattle](https://github.com/anthropics/rattle); none of its code is used.
+
+### What is proved, what is checked, what is only tested
+
+- **Proved**: a check that verify lists as *ruled out* can't fail in any run, if Z3 is right and
+  cobolpp's model of COBOL is. Proofs are about the checks, not about whatever you didn't write down:
+  no ENSURES, nothing proved about the result. A loop is only proved to end if it has DECREASES.
+- **Checked at run time**: everything else a strict program checks. It stops the program instead of
+  going on with a wrong value; it doesn't prevent the mistake. A program's own top-level REQUIRES
+  is always up to whoever starts it.
+- **Only tested**: cobolpp itself. Its model of COBOL is not proved. `tools/fuzz-verify.py` writes random
+  strict programs, runs them with GnuCOBOL and looks for a proof that the run contradicts. It has found
+  such mistakes, now fixed, and there may be more. It doesn't write CALLs or files yet.
+- **Neither**: a MOVE of text to a number, f-strings and functions that are cut off when moved, and the
+  last step of `PERFORM VARYING ... AFTER`. verify prints a note at each. Whatever a CALLed program does
+  isn't looked at: afterwards, verify assumes nothing about what it could have changed.
+
+Verify gives up on a whole program, says why and counts nothing as proved when it has goroutines or
+channels, a GO TO backwards, ALTER, ENTRY, NEXT SENTENCE, EXEC or DECLARATIVES. Such a program can still
+be strict: its checks just all stay in.
+
 ## What else
 
 [FEATURES.md](FEATURES.md) ranks the language features that would suit COBOL next, with a sentence
@@ -273,6 +369,8 @@ each on why.
   from a ROUTINE.
 - Placeholders in a template work on whole words and parts of words (`:NAME:-SIZE`), not inside
   literals or PICTURE strings.
+- `INVARIANT` and `DECREASES` don't work in `PERFORM VARYING ... AFTER`, and a paragraph with `ENSURES`
+  can't leave by GO TO.
 - Names starting `CPP-` belong to the translator.
 - Tested with GnuCOBOL 3.1.2 (locally and in CI on Ubuntu 22.04 and 24.04); not yet on 3.2.
 
@@ -280,9 +378,12 @@ each on why.
 
 `cargo test` translates every example and every program in `tests/programs`, compiles it with
 `cobc` when it is on PATH (with the CALLed programs a `.with` file lists), runs it and compares its output and return code with the `.out` next to
-it; checks that every program in `tests/errors` is refused with the message in its `.err`; and checks
+it; compares what `cobolpp verify` says about `tests/verify` and `examples/strict` with their `.report` files when `z3` is on PATH;
+(which values it shows depends on the version of Z3, so those may differ);
+checks that every program in `tests/errors` is refused with the message in its `.err`; and checks
 that cobfront parses every translation without a diagnostic. `COBOLPP_BLESS=1 cargo test` rewrites
-the `.out` files.
+the `.out` and `.report` files. `tools/fuzz-verify.py --seeds 1-200` compares verify with GnuCOBOL on
+random programs; CI runs a few hundred.
 
 ## License
 

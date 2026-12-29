@@ -1,0 +1,17 @@
+      *> ACCEPT can put anything into a number until the program looks.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. INPUT IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3).
+       01 B PIC 9(4).
+       PROCEDURE DIVISION.
+       MAIN.
+           ACCEPT A
+           ADD 1 A GIVING B
+           ACCEPT A
+           IF A IS NOT NUMERIC
+               MOVE 0 TO A
+           END-IF
+           ADD 1 A GIVING B
+           STOP RUN.

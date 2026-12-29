@@ -1,0 +1,11 @@
+examples/strict/search.cobpp:19: ruled out: subscript I of PRICE is outside 1 to 500
+examples/strict/search.cobpp:19: ruled out: PRICE PIC 9(4) can't hold the result
+examples/strict/search.cobpp:18: ruled out: I PIC 9(4) can't hold its next value in this PERFORM VARYING
+examples/strict/search.cobpp:30: ruled out: FIND: ENSURES FOUND-AT <= 500 doesn't hold
+examples/strict/search.cobpp:39: ruled out: MIDDLE PIC 9(4) can't hold the result
+examples/strict/search.cobpp:40: ruled out: subscript MIDDLE of PRICE is outside 1 to 500
+examples/strict/search.cobpp:40: ruled out: subscript MIDDLE of PRICE is outside 1 to 500
+examples/strict/search.cobpp:45: ruled out: LOW PIC 9(4) can't hold the result
+examples/strict/search.cobpp:37: ruled out: INVARIANT LOW >= 1 AND HIGH <= 501 doesn't hold
+examples/strict/search.cobpp:38: ruled out: DECREASES HIGH - LOW: it went below zero or didn't get smaller
+10 checks: 10 proved, 0 fail, 0 not proved, 0 never reached

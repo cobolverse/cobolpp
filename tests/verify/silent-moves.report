@@ -1,0 +1,10 @@
+tests/verify/silent-moves.cobpp:15: can happen: ASKED PIC 9 doesn't hold a number
+tests/verify/silent-moves.cobpp:16: can happen: SMALL PIC 9(3) can't hold BIG
+    BIG = 12345
+tests/verify/silent-moves.cobpp:18: ruled out: ASKED PIC 9 doesn't hold a number
+tests/verify/silent-moves.cobpp:19: can happen: SMALL PIC 9(3) has no sign, and the value is negative
+    BELOW = -7
+tests/verify/silent-moves.cobpp:21: ruled out: ASKED PIC 9 doesn't hold a number
+tests/verify/silent-moves.cobpp:22: can happen: SHORT-T PIC X(5) would cut off the end of LONG-T
+    LONG-T = "TRUNCATED"
+6 checks: 2 proved, 4 fail, 0 not proved, 0 never reached

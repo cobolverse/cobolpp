@@ -7,14 +7,17 @@ $("[data-commit]").href = `https://github.com/cobolverse/cobolpp/commit/${site.c
 // ---- the translator
 const out = $("#out"), view = $("#view"), said = $("#said");
 let program, made = "", showing = "cobol";
+const NAMES = { cobol: "COBOL", output: "what it prints", report: "what verify says" };
+const ASKS = { cobol: "the COBOL", output: "its output", report: "what verify says" };
+const next = () => (showing === "cobol" ? "output" : showing === "output" && program.report ? "report" : "cobol");
 function show() {
-  const output = showing === "output";
-  $("#tab").textContent = output ? "what it prints" : "COBOL";
-  view.textContent = output ? "Show the COBOL" : "Show its output";
-  out.innerHTML = output ? esc(program.output) : cobol(made);
+  $("#tab").textContent = NAMES[showing];
+  view.textContent = `Show ${ASKS[next()]}`;
+  out.innerHTML = showing === "cobol" ? cobol(made) : esc(program[showing]);
+  out.classList.toggle("wrapped", showing === "report");
   out.scrollTo(0, 0);
 }
-view.onclick = () => { showing = showing === "cobol" ? "output" : "cobol"; show(); };
+view.onclick = () => { showing = next(); show(); };
 const src = editor($("#src"), {
   label: "COBOL++ source",
   onChange(text) {
@@ -40,6 +43,8 @@ const pick = $("#pick");
 pick.innerHTML = site.programs.map((p, i) => `<option value="${i}">${esc(p.title)}</option>`).join("");
 pick.onchange = () => { program = site.programs[pick.value]; $("#file").textContent = program.file; showing = "cobol"; src.set(program.source); };
 pick.onchange();
+
+$("#promise").innerHTML = cobol($("#promise").textContent);
 
 // ---- the belt: the order of "produce N" and "consume N" in that program's output
 const steps = [...site.programs[0].output.matchAll(/(produce|consume) (\d+)/g)].map((m) => [m[1], m[2]]);

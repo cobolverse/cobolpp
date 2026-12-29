@@ -1,0 +1,17 @@
+      *> Rounding goes away from zero; without ROUNDED digits are cut.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ROUNDING IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC S9(3)V9 VALUE 7.
+       01 B PIC S9(3).
+       PROCEDURE DIVISION.
+       MAIN.
+           COMPUTE B ROUNDED = A / 2
+           ASSERT B = 4
+           MOVE -7 TO A
+           MULTIPLY A BY 0.5 GIVING B ROUNDED
+           ASSERT B = -4
+           COMPUTE B = A / 2
+           ASSERT B = -3
+           STOP RUN.

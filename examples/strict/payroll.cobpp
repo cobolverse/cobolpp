@@ -1,0 +1,23 @@
+      *> A report with an ordinary bug: the total has room for five digits.
+      *> Plain COBOL prints a wrong total and ends with 0. A strict program
+      *> stops at the line, and cobolpp verify finds it without running it.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. PAYROLL IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 STAFF.
+          05 EMPLOYEE OCCURS 40.
+             10 HOURS  PIC 9(3)    VALUE 160.
+             10 RATE   PIC 9(3)V99 VALUE 25.50.
+       01 N            PIC 99.
+       01 PAY          PIC 9(6)V99.
+       01 TOTAL        PIC 9(5)V99 VALUE 0.
+
+       PROCEDURE DIVISION.
+       MAIN.
+           PERFORM VARYING N FROM 1 BY 1 UNTIL N > 40
+               COMPUTE PAY = HOURS (N) * RATE (N)
+               ADD PAY TO TOTAL
+           END-PERFORM
+           DISPLAY F"total {TOTAL}"
+           STOP RUN.
