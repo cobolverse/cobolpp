@@ -1,7 +1,7 @@
 # What COBOL could borrow next
 
 Ranked by how much each would change everyday COBOL, against how well it fits a language whose
-storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Eight
+storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Nine
 are in COBOL++ now.
 
 | # | Feature | From | Status |
@@ -14,14 +14,14 @@ are in COBOL++ now.
 | 6 | Generic copybooks | C++ templates, Rust generics | done |
 | | Strict programs: nothing lost silently | Ada, Rust | done |
 | | Contracts and a verifier | Eiffel, Dafny, SPARK | done |
+| | Paragraphs with their own data and parameters | Pascal, C | done |
 | 7 | `DEFER` | Go, Zig | next |
 | 8 | Error propagation (`?`) | Rust, Swift | next |
 | 9 | Timers in `SELECT` | Go | next |
 | 10 | Destructuring in `MATCH` | Rust, Python | later |
 | 11 | Growable tables | every language since 1990 | later |
-| 12 | Paragraph-local storage | Pascal, C | later |
-| 13 | Records with methods | Go, Rust (`impl`) | maybe |
-| 14 | Closures | everyone | no |
+| 12 | Records with methods | Go, Rust (`impl`) | maybe |
+| 13 | Closures | everyone | no |
 
 ## In COBOL++ now
 
@@ -58,6 +58,9 @@ are in COBOL++ now.
 - **Contracts and a verifier.** COBOL suits proof better than most languages: no pointers in ordinary
   code, no heap, exact decimals, tables of a fixed size. `CHANGES` also names what a paragraph may
   touch, which is the information global data hides. What Z3 proves needs no check at run time.
+- **Paragraphs with their own data.** Every item in a program can be changed from every paragraph, which
+  is what makes a large one hard to read. A ROUTINE that is PERFORMed has its own items, takes values, returns
+  results, and may change nothing else without saying so. That is also what lets a proof stop at its edge.
 
 ## Next
 
@@ -81,16 +84,12 @@ are in COBOL++ now.
 11. **Growable tables.** `APPEND`, `LENGTH` and bounds checks on a table that grows. ISO COBOL 2014
    has dynamic-capacity tables (`OCCURS DYNAMIC`), which few compilers implement; a lowering to
    ALLOCATE'd storage would bring them to GnuCOBOL.
-12. **Paragraph-local storage.** COBOL++ routines already give each goroutine its own LOCAL-STORAGE;
-   the same rewrite on a plain paragraph would make recursive and reentrant helpers safe without
-   splitting them into separate programs.
-
 ## Maybe
 
-13. **Records with methods.** Paragraphs grouped with the record they work on. Nice for reading, but
+12. **Records with methods.** Paragraphs grouped with the record they work on. Nice for reading, but
     nested programs and copybooks already group code, so the gain is small.
 
 ## No
 
-14. **Closures.** They need captured environments outliving a call, which fights static storage at
+13. **Closures.** They need captured environments outliving a call, which fights static storage at
     every level, and PROCEDURE-POINTER plus a parameter block already covers callbacks.

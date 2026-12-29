@@ -1,0 +1,50 @@
+      *> Paragraphs that keep their data to themselves. A ROUTINE that is
+      *> PERFORMed gets values, gives results back, and can't change
+      *> anything else; its names don't clash with anyone's.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. PRICING IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 TOTAL        PIC 9(7)V99 VALUE 0.
+       01 NET          PIC 9(5)V99.
+
+       PROCEDURE DIVISION.
+           PERFORM DISCOUNTED USING 200.00 15 RETURNING NET
+           ADD NET TO TOTAL
+           PERFORM DISCOUNTED USING (NET / 2) 0 RETURNING NET
+           ADD NET TO TOTAL
+           DISPLAY F"{NET}, {TOTAL} in all"
+           PERFORM LARGER USING NET TOTAL RETURNING TOTAL
+           DISPLAY F"the larger is {TOTAL}"
+           STOP RUN.
+
+       ROUTINE DISCOUNTED.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 PRICE        PIC 9(5)V99.
+       01 PERCENT      PIC 9(3).
+       01 NET          PIC 9(5)V99.
+       01 OFF          PIC 9(5)V99.
+       PROCEDURE DIVISION USING PRICE PERCENT RETURNING NET.
+           REQUIRES PERCENT <= 100
+           ENSURES NET <= PRICE
+           ENSURES PERCENT > 0 OR NET = PRICE.
+           COMPUTE OFF = PRICE * PERCENT / 100
+           SUBTRACT OFF FROM PRICE GIVING NET.
+       END ROUTINE DISCOUNTED.
+
+       ROUTINE LARGER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 A            PIC 9(7)V99.
+       01 B            PIC 9(7)V99.
+       01 BIGGER       PIC 9(7)V99.
+       PROCEDURE DIVISION USING A B RETURNING BIGGER.
+           ENSURES BIGGER >= A AND BIGGER >= B
+           ENSURES BIGGER = A OR BIGGER = B.
+           MOVE A TO BIGGER
+           IF A >= B
+               GOBACK
+           END-IF
+           MOVE B TO BIGGER.
+       END ROUTINE LARGER.

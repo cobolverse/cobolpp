@@ -1,0 +1,12 @@
+examples/strict/pricing.cobpp:13: ruled out: TOTAL PIC 9(7)V99 can't hold the result
+examples/strict/pricing.cobpp:14: ruled out: PRICE IN DISCOUNTED PIC 9(5)V99 can't hold the result
+examples/strict/pricing.cobpp:15: ruled out: TOTAL PIC 9(7)V99 can't hold the result
+examples/strict/pricing.cobpp:29: ruled out: DISCOUNTED: REQUIRES PERCENT <= 100 doesn't hold
+examples/strict/pricing.cobpp:30: ruled out: DISCOUNTED: ENSURES NET <= PRICE doesn't hold
+examples/strict/pricing.cobpp:31: ruled out: DISCOUNTED: ENSURES PERCENT > 0 OR NET = PRICE doesn't hold
+examples/strict/pricing.cobpp:32: ruled out: OFF IN DISCOUNTED PIC 9(5)V99 can't hold the result
+examples/strict/pricing.cobpp:33: ruled out: NET IN DISCOUNTED PIC 9(5)V99 has no sign, and the value is negative
+examples/strict/pricing.cobpp:33: ruled out: NET IN DISCOUNTED PIC 9(5)V99 can't hold the result
+examples/strict/pricing.cobpp:43: ruled out: LARGER: ENSURES BIGGER >= A AND BIGGER >= B doesn't hold
+examples/strict/pricing.cobpp:44: ruled out: LARGER: ENSURES BIGGER = A OR BIGGER = B doesn't hold
+11 checks: 11 proved, 0 fail, 0 not proved, 0 never reached

@@ -1,0 +1,38 @@
+      *> A PERFORMed ROUTINE keeps to its own data, and has it once.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BAD.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3) VALUE 1.
+       01 B PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+           PERFORM QUIET
+           PERFORM FAIR
+           PERFORM AGAIN
+           PERFORM JUMPS
+           STOP RUN.
+       TOUCH-B.
+           ADD 1 TO B.
+       ROUTINE QUIET.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 B PIC 9(3).
+       PROCEDURE DIVISION.
+           MOVE A TO B
+           MOVE 2 TO A.
+       END ROUTINE QUIET.
+       ROUTINE FAIR.
+           CHANGES A.
+           MOVE 2 TO A
+           PERFORM TOUCH-B.
+       END ROUTINE FAIR.
+       ROUTINE AGAIN.
+           PERFORM INNER.
+       INNER.
+           PERFORM AGAIN.
+       END ROUTINE AGAIN.
+       ROUTINE JUMPS.
+           GO TO AWAY.
+       AWAY.
+           CONTINUE.
+       END ROUTINE JUMPS.

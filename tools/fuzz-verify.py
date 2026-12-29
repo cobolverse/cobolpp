@@ -55,6 +55,7 @@ class Gen:
         self.stdin = []
         self.paras = []
         self.names = []
+        self.routines = []
 
     def declare(self):
         r, out = self.r, []
@@ -183,10 +184,10 @@ class Gen:
     def mark(self):
         self.marks += 1
         k = self.marks
-        names = [v.name for v in self.vars] + [f"I{j}" for j in range(4)] + self.extra[:1] + self.extra[2:]
+        names = [v.name for v in self.vars] + [f"I{j}" for j in range(4)] + self.extra[:1] + self.extra[2:] + [f"{t.name} (1)" for t in self.tables]
         out = [f"*>MARK {k}"]
         names = self.r.sample(names, 1 if self.focus else 3)
-        if self.focus and self.last and self.last not in names:
+        if self.last and self.last not in names:
             names.append(self.last)
         out.append(f"*>LAST {self.last}")
         self.last = None
@@ -290,6 +291,8 @@ class Gen:
                     out = ["EVALUATE TRUE", f"    WHEN {self.cond()}"] + self.ind(self.ind(self.block(1)))
                     out += [f"    WHEN {self.cond()}"] + self.ind(self.ind(self.block(1)))
                 return out + ["    WHEN OTHER"] + self.ind(self.ind(self.block(1))) + ["END-EVALUATE"]
+            if x < .82 and self.routines and r.random() < .7:
+                return self.call()
             if x < .78 and self.paras:
                 p = r.choice(self.paras)
                 k = r.random()
@@ -332,11 +335,66 @@ class Gen:
         finally:
             self.depth -= 1
 
+    def call(self, which=None):
+        r = self.r
+        name, takes, gives = which or r.choice(self.routines)
+        args = []
+        for v in takes:
+            if v.kind == "text":
+                args.append(f'"{self.word(v.digits)}"' if r.random() < .5 else r.choice(self.text).name)
+            else:
+                args.append(r.choice([self.lit(v), self.lit(v), f"({self.lit(small=True)} + {self.lit(small=True)})", self.num()]))
+        if gives.kind == "text":
+            back = r.choice(self.text).name
+        else:
+            big = [v for v in self.vars if v.digits - v.scale >= gives.digits - gives.scale and v.scale >= gives.scale and v.signed >= gives.signed]
+            back = r.choice(big).name if big and r.random() < .8 else self.target()
+            self.last = back if "(" not in back else self.last
+        return [f"PERFORM {name} USING {' '.join(args)} RETURNING {back}"]
+
+    def routine(self, name):
+        """A ROUTINE with its own data under the names the program uses too."""
+        r = self.r
+        self.vars, self.text, self.tables, self.names, self.paras = [], [], [], [], []
+        data = self.declare()
+        own = [v for v in self.vars if v.name.startswith("N")]
+        takes = r.sample(own, r.randint(1, 2)) + (r.sample(self.text[:2], 1) if r.random() < .3 else [])
+        gives = r.choice([v for v in own + self.text[:2] if v not in takes] or own)
+        b = []
+        n = next(v for v in takes if v.kind != "text")
+        if r.random() < .5:
+            if r.random() < .3:
+                b.append(f"REQUIRES {n.name} < {10 ** (n.digits - n.scale) // 2}")
+            b.append(f"ENSURES {self.cond(2)}" if r.random() < .4 else f"ENSURES {n.name} = OLD {n.name}")
+        if r.random() < .4:
+            b += ["CHANGES GLOB", f"MOVE {r.choice([self.lit(small=True), n.name if not n.signed and n.digits - n.scale <= 4 else '7'])} TO GLOB"]
+        # its data is new at every PERFORM, whatever the last one left there
+        again = r.random() < .5
+        if again:
+            b += self.mark() + ["MOVE T0 (1) TO TC", "MOVE 5 TO T0 (1)", f'MOVE "Z" TO {self.text[0].name}', "MOVE 4 TO KA IN K1"]
+        b += self.block(r.randint(0, 1) if again else r.randint(1, 4))
+        if r.random() < .3:
+            b += [f"IF {self.cond(2)} GOBACK END-IF"] + self.block(1)
+        if gives.kind != "text" and r.random() < (.8 if again else .5):
+            b += [f"COMPUTE {gives.name} = {'TC' if again else n.name + ' + 1'}", "    ON SIZE ERROR", f"        MOVE 0 TO {gives.name}", "END-COMPUTE"]
+        if r.random() < .4:
+            b += ["PERFORM P0", ".", ("A", "P0.")] + self.block(2)
+        using = " ".join(v.name for v in takes)
+        out = [("A", f"ROUTINE {name}."), ("A", "DATA DIVISION."), ("A", "LOCAL-STORAGE SECTION.")] + [("A", x) for x in data]
+        out += [("A", f"PROCEDURE DIVISION USING {using} RETURNING {gives.name}.")] + b + [".", ("A", f"END ROUTINE {name}.")]
+        self.vars, self.text, self.tables, self.names = [], [], [], []
+        self.routines.append((name, takes, gives))
+        return out
+
     def program(self):
         r = self.r
-        data = self.declare()
-        code = []
         self.inpara = True
+        routines = []
+        for p in range(r.choice([0, 1, 1, 2])):
+            routines += self.routine(f"F{p}")
+        data = self.declare() + ["01 GLOB PIC 9(4) VALUE 0."]
+        self.vars.append(Var("GLOB", "9(4)", "", 4))
+        code = []
         bodies = []
         for p in range(r.randint(0, 2)):
             b, name = [], f"P{p}"
@@ -356,12 +414,17 @@ class Gen:
             self.paras.append(name)
         self.inpara = False
         main = self.block(r.randint(3, 8)) if not self.focus else [x for _ in range(r.randint(2, 5)) for x in self.stmt() + self.mark()]
+        if self.routines and r.random() < .7:
+            f = r.choice(self.routines)
+            twice = self.call(f) + self.call(f) + self.mark()
+            main = twice + main if r.random() < .5 else main + twice
         if r.random() < .3:
             main += [f"IF {self.cond(1)} GO TO SKIP-TO END-IF"] + self.block(2) + [".", ("A", "SKIP-TO.")]
         code = main + self.mark() + ["STOP RUN."]
         for n, b in bodies:
             code.append(("A", n + "."))
             code += b + ["."]
+        code += routines
         out = ["IDENTIFICATION DIVISION.", "PROGRAM-ID. FZ IS STRICT.", "DATA DIVISION.", "WORKING-STORAGE SECTION."] + data
         out += ["PROCEDURE DIVISION.", "MAIN."]
         for c in code:
@@ -463,6 +526,8 @@ def one(seed, keep, effort, asserts):
             at = next(i for i, l in enumerate(lines) if l.strip() == f"*>MARK {k}")
             alt = lines[:at] + [f"    ASSERT NOT ({name} = {x})"] + lines[at:]
             g, w = verify(d, f"a{done}", alt, effort)
+            if isinstance(w, str):
+                problems.append(f"a{done}.cobpp is refused: {w}")
             if not isinstance(w, dict) or w["stopped"]:
                 continue
             mine = [c for c in w["checks"] if c["line"] == at + 1 and c["kind"] == "assert"]

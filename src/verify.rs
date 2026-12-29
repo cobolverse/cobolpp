@@ -884,9 +884,10 @@ impl<'a> Exec<'a> {
                     Some((_, x)) => format!("OLD {}", printer::ident(x)),
                     None => printer::ident(&id),
                 };
-                if name.contains("CPP-") || names.iter().any(|(n, _)| *n == name) {
+                if name.contains("CPP-") || names.iter().any(|(n, _)| *n == crate::strict::plain(&name)) {
                     continue;
                 }
+                let name = crate::strict::plain(&name);
                 match self.read(&mut st, i, &id) {
                     V::Num(t, _) => {
                         let Ty::Num(n) = &self.m.items[i].ty else { continue };
@@ -1236,10 +1237,26 @@ impl<'a> Exec<'a> {
                 ex.gotos.push((targets[0].clone(), st, pos));
                 Ok(dead)
             }
-            Stmt::Initialize { targets, with_filler, to_value, replacing, .. } => {
+            Stmt::Initialize { targets, with_filler, to_value, replacing, to_default } => {
                 for t in targets {
+                    // back to every VALUE, which is how a PERFORMed ROUTINE begins
+                    let all = *with_filler && *to_default && to_value.as_deref() == Some("ALL") && replacing.is_empty();
+                    if let Some(i) = self.m.find(t).filter(|_| all && t.refmod.is_none() && t.subscripts.is_empty()) {
+                        for l in self.m.leaves(i) {
+                            self.forget_overlaps(&mut st, l);
+                            match self.first_value(l) {
+                                Some(v) => self.set(&mut st, l, v),
+                                None => {
+                                    st.exact = false;
+                                    self.forget(&mut st, l, true);
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let i = self.m.find(t).filter(|_| t.refmod.is_none() && !with_filler && to_value.is_none() && replacing.is_empty());
                     let Some(i) = i else {
+                        st.exact = false;
                         self.havoc(&mut st, t);
                         continue;
                     };
