@@ -1,0 +1,7 @@
+examples/strict/orders.cobpp:71: ruled out: LINES-READ IN TOTAL-OF PIC 9(3) can't hold the result
+examples/strict/orders.cobpp:73: ruled out: QTY PIC 9(3) doesn't hold a number
+examples/strict/orders.cobpp:73: ruled out: PRICE PIC 9(3)V99 doesn't hold a number
+examples/strict/orders.cobpp:73: ruled out: SO-FAR IN TOTAL-OF PIC 9(9)V99 can't hold the result
+examples/strict/orders.cobpp:62: ruled out: INVARIANT SO-FAR <= 1000000 * LINES-READ doesn't hold
+examples/strict/orders.cobpp:69:24: note: MOVE F"..." TO ERROR-TEXT: text that is too long is cut off
+5 checks: 5 proved, 0 fail, 0 not proved, 0 never reached

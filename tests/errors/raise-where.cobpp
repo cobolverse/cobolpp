@@ -1,0 +1,20 @@
+      *> OR RAISE after something that has no status.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BAD.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT F ASSIGN TO "f.tmp".
+           SELECT G ASSIGN TO "g.tmp".
+       DATA DIVISION.
+       FILE SECTION.
+       FD F.
+       01 F-REC PIC X(5).
+       FD G.
+       01 G-REC PIC X(5).
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+           OPEN INPUT F G OR RAISE
+           READ F AT END MOVE 2 TO A OR RAISE
+           STOP RUN.

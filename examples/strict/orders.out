@@ -1,0 +1,6 @@
+the total is 107.50
+not today: more than 1 orders
+OPEN ORDER-FILE failed at line 60, status 35
+--- stderr
+error: OPEN ORDER-FILE failed at line 60, status 35
+--- exit 2

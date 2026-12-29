@@ -1,0 +1,78 @@
+      *> A failed READ can't be ignored. OR RAISE gives the error to the
+      *> PERFORM, ON ERROR deals with it, and a strict program stops at
+      *> one that nobody looks at.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ORDERS IS STRICT.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT ORDER-FILE ASSIGN TO FILE-NAME
+               ORGANIZATION IS LINE SEQUENTIAL.
+       DATA DIVISION.
+       FILE SECTION.
+       FD ORDER-FILE.
+       01 ORDER-LINE.
+          05 QTY       PIC 9(3).
+          05 PRICE     PIC 9(3)V99.
+       WORKING-STORAGE SECTION.
+       01 FILE-NAME    PIC X(30) VALUE "orders-example.tmp".
+       01 TOTAL        PIC 9(9)V99.
+
+       PROCEDURE DIVISION.
+           PERFORM WRITE-SOME OR RAISE
+           PERFORM TOTAL-OF USING 9 RETURNING TOTAL OR RAISE
+           DISPLAY F"the total is {TOTAL}"
+
+           PERFORM TOTAL-OF USING 1 RETURNING TOTAL
+               ON ERROR DISPLAY F"not today: {ERROR-TEXT}"
+               NOT ON ERROR DISPLAY F"the total is {TOTAL}"
+           END-ERROR
+
+           MOVE "no-such-file.tmp" TO FILE-NAME
+           PERFORM TOTAL-OF USING 9 RETURNING TOTAL
+               ON ERROR
+                   DISPLAY F"{ERROR-TEXT}, status {ERROR-STATUS}"
+           END-ERROR
+           PERFORM TOTAL-OF USING 9 RETURNING TOTAL OR RAISE
+           DISPLAY "this is never reached"
+           STOP RUN.
+
+       ROUTINE WRITE-SOME.
+           CHANGES ORDER-LINE.
+           OPEN OUTPUT ORDER-FILE OR RAISE
+           MOVE "00300250" TO ORDER-LINE
+           WRITE ORDER-LINE OR RAISE
+           MOVE "01001000" TO ORDER-LINE
+           WRITE ORDER-LINE OR RAISE
+           CLOSE ORDER-FILE OR RAISE.
+       END ROUTINE WRITE-SOME.
+
+       ROUTINE TOTAL-OF.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 AT-MOST      PIC 9(3).
+       01 LINES-READ   PIC 9(3) VALUE 0.
+       01 ENDED        PIC X VALUE "N".
+          88 NO-MORE   VALUE "Y".
+       01 SO-FAR       PIC 9(9)V99 VALUE 0.
+       PROCEDURE DIVISION USING AT-MOST RETURNING SO-FAR.
+           CHANGES ORDER-LINE.
+           OPEN INPUT ORDER-FILE OR RAISE
+           PERFORM UNTIL NO-MORE
+               INVARIANT SO-FAR <= 1000000 * LINES-READ
+               READ ORDER-FILE
+                   AT END SET NO-MORE TO TRUE
+               END-READ OR RAISE
+               IF NOT NO-MORE
+                   IF LINES-READ >= AT-MOST
+                       CLOSE ORDER-FILE OR RAISE
+                       RAISE F"more than {AT-MOST} orders"
+                   END-IF
+                   ADD 1 TO LINES-READ
+                   IF QTY IS NUMERIC AND PRICE IS NUMERIC
+                       COMPUTE SO-FAR = SO-FAR + QTY * PRICE
+                   END-IF
+               END-IF
+           END-PERFORM
+           CLOSE ORDER-FILE OR RAISE.
+       END ROUTINE TOTAL-OF.

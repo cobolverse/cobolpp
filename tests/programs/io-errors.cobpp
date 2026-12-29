@@ -1,0 +1,91 @@
+      *> OR RAISE and ON ERROR in a program that isn't strict: only files
+      *> that use them get a FILE STATUS, and AT END and INVALID KEY keep
+      *> their meaning.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. IOERRORS.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT R-FILE ASSIGN TO "io-errors.tmp"
+               ORGANIZATION IS RELATIVE ACCESS MODE IS DYNAMIC
+               RELATIVE KEY IS K.
+           SELECT GONE ASSIGN TO "io-errors-gone.tmp"
+               FILE STATUS IS GONE-STATUS.
+       DATA DIVISION.
+       FILE SECTION.
+       FD R-FILE.
+       01 R-REC        PIC X(8).
+       FD GONE.
+       01 GONE-REC     PIC X(8).
+       WORKING-STORAGE SECTION.
+       01 K            PIC 9(4).
+       01 GONE-STATUS  PIC XX.
+       01 WORD         PIC X(8).
+       01 N            PIC 9(3) VALUE 0.
+       01 ENDED        PIC X VALUE "N".
+
+       PROCEDURE DIVISION.
+           OPEN OUTPUT R-FILE OR RAISE
+           MOVE 1 TO K
+           WRITE R-REC FROM "one" OR RAISE
+           MOVE 2 TO K
+           WRITE R-REC FROM "two" OR RAISE
+           WRITE R-REC FROM "again"
+               INVALID KEY DISPLAY F"{K} is taken"
+           END-WRITE OR RAISE
+           WRITE R-REC FROM "again"
+               ON ERROR DISPLAY F"{ERROR-TEXT}, status {ERROR-STATUS}"
+           END-ERROR
+           CLOSE R-FILE OR RAISE
+
+           OPEN INPUT R-FILE
+               ON ERROR DISPLAY "can't open it"
+               NOT ON ERROR DISPLAY "open"
+           END-ERROR
+           PERFORM FIND USING 2 RETURNING WORD
+               ON ERROR DISPLAY "not found"
+               NOT ON ERROR DISPLAY WORD
+           END-ERROR
+           PERFORM FIND USING 7 RETURNING WORD
+               ON ERROR
+                   DISPLAY F"{ERROR-TEXT}, status {ERROR-STATUS}"
+                   PERFORM FIND USING 1 RETURNING WORD
+                       ON ERROR DISPLAY "not found"
+                       NOT ON ERROR DISPLAY F"but found {WORD}"
+                   END-ERROR
+           END-ERROR
+           PERFORM FIND USING 0 RETURNING WORD
+               ON ERROR
+                   DISPLAY F"{ERROR-TEXT} [{ERROR-STATUS}]"
+           END-ERROR
+           MOVE 1 TO K
+           START R-FILE KEY >= K OR RAISE
+           PERFORM UNTIL ENDED = "Y"
+               READ R-FILE NEXT
+                   AT END MOVE "Y" TO ENDED
+                   NOT AT END ADD 1 TO N
+               END-READ OR RAISE
+           END-PERFORM
+           DISPLAY F"{N} records"
+           CLOSE R-FILE OR RAISE
+
+           OPEN INPUT GONE
+           DISPLAY F"plain COBOL goes on, status {GONE-STATUS}"
+           READ R-FILE NEXT
+           DISPLAY "not reached"
+           STOP RUN.
+
+       ROUTINE FIND.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 WANTED       PIC 9(4).
+       01 RESULT       PIC X(8).
+       PROCEDURE DIVISION USING WANTED RETURNING RESULT.
+           CHANGES R-REC, K.
+           IF WANTED = 0
+               RAISE "there is no record 0"
+           END-IF
+           MOVE WANTED TO K
+           READ R-FILE OR RAISE
+           MOVE R-REC TO RESULT.
+       END ROUTINE FIND.

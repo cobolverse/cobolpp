@@ -479,6 +479,7 @@ impl<'a> Global<'a> {
 pub fn prepare(prog: &mut Program, d: &Desugared, implicit: bool, strict: bool) -> (Model, Instrumented) {
     let mut g = Global::new(d);
     unions(prog, &mut g);
+    crate::io::run(prog, d, strict, &mut g.errors);
     let m = Model::new(prog);
     let mut ins = strict::instrument(prog, &m, d, implicit, strict);
     ins.errors.splice(0..0, g.errors);
@@ -553,7 +554,7 @@ pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts, files: &[String]) -
     }
 }
 
-fn parse_items(text: &str) -> Result<Vec<DataItem>, String> {
+pub(crate) fn parse_items(text: &str) -> Result<Vec<DataItem>, String> {
     let src = format!(
         "       >>SOURCE FORMAT FREE\nIDENTIFICATION DIVISION.\nPROGRAM-ID. CPPGEN.\nDATA DIVISION.\nWORKING-STORAGE SECTION.\n{}\n",
         text

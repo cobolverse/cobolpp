@@ -1,0 +1,12 @@
+2 is taken
+WRITE R-FILE failed at line 36, status 22
+open
+two     
+READ R-FILE failed at line 89, status 23
+but found one
+there is no record 0 []
+2 records
+plain COBOL goes on, status 35
+--- stderr
+panic: io-errors.cobpp:74: READ R-FILE failed, and nothing handles it (STATUS IN R-FILE is 47)
+--- exit 2

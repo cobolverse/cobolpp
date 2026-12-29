@@ -1,0 +1,36 @@
+      *> Where errors can't go, and where nobody takes them.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BAD.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT F ASSIGN TO "f.tmp".
+           SELECT G ASSIGN TO "g.tmp".
+       DATA DIVISION.
+       FILE SECTION.
+       FD F.
+       01 F-REC PIC X(5).
+       FD G.
+       01 G-REC PIC X(5).
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(3) VALUE 1.
+       PROCEDURE DIVISION.
+           PERFORM RISKY
+           PERFORM SAFE OR RAISE
+           GO ROUTINE ALONE
+           RAISE
+           NOT ON ERROR CONTINUE END-ERROR
+           PERFORM RISKY ON ERROR DISPLAY "x".
+           STOP RUN.
+       ROUTINE RISKY.
+           IF A = 1 RAISE "one" END-IF
+           PERFORM INNER.
+       INNER.
+           RAISE "two".
+       END ROUTINE RISKY.
+       ROUTINE SAFE.
+           DISPLAY "safe".
+       END ROUTINE SAFE.
+       ROUTINE ALONE.
+           RAISE "three".
+       END ROUTINE ALONE.

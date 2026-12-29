@@ -812,6 +812,15 @@ impl<'a> Ins<'a> {
         let old = std::mem::take(v);
         for mut st in old {
             let pos = st.pos;
+            // a file operation that nothing looks at
+            if let Stmt::If { cond, then: Branch::Statements { body }, .. } = &st.stmt {
+                if let Some((_, what)) = body.first().and_then(|b| marker(&b.stmt)).filter(|m| m.0 == "IO") {
+                    let shown = crate::io::status(cond).into_iter().collect();
+                    let c = self.check(pos, "io", format!("{} failed, and nothing handles it", what), shown);
+                    v.push(if_then(pos, cond.clone(), vec![call(format!("FAIL:{}", c), pos)]));
+                    continue;
+                }
+            }
             // claims and MATCH
             if let Some((n, c)) = as_claim(&st) {
                 let word = self.d.claims[n].0.clone();
@@ -1166,7 +1175,7 @@ pub fn instrument(prog: &mut Program, m: &Model, d: &Desugared, implicit: bool, 
             let extra: Vec<String> = w
                 .difference(&allowed)
                 .filter_map(|&i| m.items[i].name.clone())
-                .filter(|n| !n.contains("CPP-") && !d.owned(n))
+                .filter(|n| !n.contains("CPP-") && !d.owned(n) && !m.statuses.contains(n))
                 .collect();
             if !extra.is_empty() {
                 let who = if p.name.is_empty() { "the program" } else { &p.name };
@@ -1225,7 +1234,7 @@ fn routines(m: &Model, paras: &[Para], d: &Desugared, out: &mut Instrumented) {
         let mut w = BTreeSet::new();
         all_writes(m, paras, &p.body, &mut HashSet::from([ix]), &mut w);
         let extra: Vec<String> =
-            w.iter().filter_map(|&i| m.items[i].name.clone()).filter(|n| !n.contains("CPP-") && !d.owned(n)).collect();
+            w.iter().filter_map(|&i| m.items[i].name.clone()).filter(|n| !n.contains("CPP-") && !d.owned(n) && !m.statuses.contains(n)).collect();
         if !extra.is_empty() {
             out.errors.push((p.pos, format!("ROUTINE {} changes {}, which isn't its own: say so with CHANGES", name, extra.join(", "))));
         }

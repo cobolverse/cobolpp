@@ -56,6 +56,8 @@ class Gen:
         self.paras = []
         self.names = []
         self.routines = []
+        self.raising = set()
+        self.file = self.r.random() < .3
 
     def declare(self):
         r, out = self.r, []
@@ -350,7 +352,31 @@ class Gen:
             big = [v for v in self.vars if v.digits - v.scale >= gives.digits - gives.scale and v.scale >= gives.scale and v.signed >= gives.signed]
             back = r.choice(big).name if big and r.random() < .8 else self.target()
             self.last = back if "(" not in back else self.last
-        return [f"PERFORM {name} USING {' '.join(args)} RETURNING {back}"]
+        out = f"PERFORM {name} USING {' '.join(args)} RETURNING {back}"
+        if name not in self.raising:
+            return [out]
+        # RAISE isn't for a ROUTINE's own paragraphs, and makes this one raise too
+        if r.random() < .3 and not self.inpara:
+            return [out + " OR RAISE"]
+        out = [out, "    ON ERROR", f"        MOVE {self.lit(small=True)} TO {self.target()}"]
+        return out + (["    NOT ON ERROR"] + self.ind(self.ind(self.mark())) if r.random() < .5 else []) + ["END-ERROR"]
+
+    def files(self):
+        """Write a file and read it back."""
+        r = self.r
+        n = r.randint(0, 3)
+        out = [r.choice(["OPEN OUTPUT FF OR RAISE", "OPEN OUTPUT FF"])]
+        for _ in range(n):
+            out += [f"MOVE {self.lit(small=True)} TO FN", f'MOVE "{self.word(2)}" TO FX', r.choice(["WRITE FR OR RAISE", "WRITE FR"])]
+        out += ["CLOSE FF", "OPEN INPUT FF OR RAISE", "MOVE 88 TO FN", "MOVE 0 TO I3", f"PERFORM UNTIL I3 >= {r.randint(1, 5)}", "    ADD 1 TO I3"]
+        out += r.choice([
+            ["    READ FF AT END MOVE 9 TO I3 END-READ OR RAISE"],
+            ["    READ FF", "        ON ERROR MOVE 7 TO I3"] + (["        NOT ON ERROR"] + self.ind(self.ind(self.ind(self.mark()))) if r.random() < .6 else []) + ["    END-ERROR"],
+            ["    READ FF", '    IF FS-FF NOT = "00" EXIT PERFORM END-IF'],
+            ["    READ FF"],
+        ])
+        self.last = "FN"
+        return out + self.ind(self.mark()) + ["END-PERFORM", "CLOSE FF"] + self.mark()
 
     def routine(self, name):
         """A ROUTINE with its own data under the names the program uses too."""
@@ -359,6 +385,8 @@ class Gen:
         data = self.declare()
         own = [v for v in self.vars if v.name.startswith("N")]
         takes = r.sample(own, r.randint(1, 2)) + (r.sample(self.text[:2], 1) if r.random() < .3 else [])
+        if r.random() < .35:
+            self.raising.add(name)
         gives = r.choice([v for v in own + self.text[:2] if v not in takes] or own)
         b = []
         n = next(v for v in takes if v.kind != "text")
@@ -372,6 +400,8 @@ class Gen:
         again = r.random() < .5
         if again:
             b += self.mark() + ["MOVE T0 (1) TO TC", "MOVE 5 TO T0 (1)", f'MOVE "Z" TO {self.text[0].name}', "MOVE 4 TO KA IN K1"]
+        if name in self.raising:
+            b += [f"IF {self.cond(2)} RAISE \"no\" END-IF"]
         b += self.block(r.randint(0, 1) if again else r.randint(1, 4))
         if r.random() < .3:
             b += [f"IF {self.cond(2)} GOBACK END-IF"] + self.block(1)
@@ -414,6 +444,9 @@ class Gen:
             self.paras.append(name)
         self.inpara = False
         main = self.block(r.randint(3, 8)) if not self.focus else [x for _ in range(r.randint(2, 5)) for x in self.stmt() + self.mark()]
+        if self.file:
+            self.vars.append(Var("FN", "9(3)", "", 3))
+            main += self.files() + self.block(1)
         if self.routines and r.random() < .7:
             f = r.choice(self.routines)
             twice = self.call(f) + self.call(f) + self.mark()
@@ -425,7 +458,12 @@ class Gen:
             code.append(("A", n + "."))
             code += b + ["."]
         code += routines
-        out = ["IDENTIFICATION DIVISION.", "PROGRAM-ID. FZ IS STRICT.", "DATA DIVISION.", "WORKING-STORAGE SECTION."] + data
+        out = ["IDENTIFICATION DIVISION.", "PROGRAM-ID. FZ IS STRICT."]
+        if self.file:
+            out += ["ENVIRONMENT DIVISION.", "INPUT-OUTPUT SECTION.", "FILE-CONTROL.", "    SELECT FF ASSIGN TO \"ff.tmp\"",
+                    "    ORGANIZATION IS LINE SEQUENTIAL FILE STATUS IS FS-FF."]
+        out += ["DATA DIVISION."] + (["FILE SECTION.", "FD FF.", "01 FR.", "   05 FN PIC 9(3).", "   05 FX PIC X(2)."] if self.file else [])
+        out += ["WORKING-STORAGE SECTION.", "01 FS-FF PIC XX."] + data
         out += ["PROCEDURE DIVISION.", "MAIN."]
         for c in code:
             out.append(c[1] if isinstance(c, tuple) else "    " + c)
@@ -485,7 +523,7 @@ def one(seed, keep, effort, asserts):
         exe, err = build(d, "all", f)
         if err:
             return seed, "broken", [err], {}
-        a = run([exe], input=stdin, t=5)
+        a = run([exe], input=stdin, t=5, cwd=d)
         if a is None:
             return seed, "endless", [], {}
         stats = {k: v[k] for k in ("proved", "fails", "not_proved", "never_reached")}
@@ -509,7 +547,7 @@ def one(seed, keep, effort, asserts):
         if err:
             problems.append(err)
         else:
-            b = run([exe2], input=stdin, t=5)
+            b = run([exe2], input=stdin, t=5, cwd=d)
             if b is None or (a.returncode, a.stdout, a.stderr) != (b.returncode, b.stdout, b.stderr):
                 problems.append("without the proved checks the program does something else")
         seen = re.findall(r"^#(\d+) ([A-Z0-9]+(?: IN \w+| \(\d(?: \d)?\))?) (.*)$", a.stdout, re.M)

@@ -5,6 +5,7 @@
 //! checks the result, and its printer writes the output.
 
 pub mod desugar;
+pub mod io;
 pub mod lower;
 pub mod model;
 #[cfg(not(target_arch = "wasm32"))]

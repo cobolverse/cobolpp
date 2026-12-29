@@ -1,0 +1,5 @@
+3 reads
+no such file
+--- stderr
+panic: strict-io.cobpp:36: OPEN GONE failed, and nothing handles it (GS is 35)
+--- exit 2
