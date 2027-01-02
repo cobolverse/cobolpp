@@ -1,0 +1,20 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DEFERCLOSE.
+      *> A deferred CLOSE that fails in main is an error that nobody can
+      *> be given: it is shown, and the run ends with code 2.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT OUT-FILE ASSIGN TO "defer-close.tmp"
+               ORGANIZATION IS LINE SEQUENTIAL.
+       DATA DIVISION.
+       FILE SECTION.
+       FD OUT-FILE.
+       01 OUT-REC      PIC X(10).
+       PROCEDURE DIVISION.
+           OPEN OUTPUT OUT-FILE OR RAISE
+           DEFER CLOSE OUT-FILE
+           DEFER DISPLAY "the DISPLAY deferred last runs first"
+           CLOSE OUT-FILE OR RAISE
+           DISPLAY "closed it already"
+           GOBACK.

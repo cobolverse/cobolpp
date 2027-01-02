@@ -1159,6 +1159,12 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
     for (k, name, routine, paras) in &kinds {
         let mut sm = Sm::new(*k, name, routine.is_some(), paras, g);
         sm.compile();
+        // what DEFER holds runs on the way out, where a task can't wait any more
+        for (i, p) in paras.iter().enumerate() {
+            if sm.sm.contains(&i) && (p.name == "CPP-DEFERS" || p.name.ends_with("--CPP-DEFERS")) {
+                sm.g.err(p.para.pos, "a deferred statement can't wait, nor PERFORM a paragraph that does");
+            }
+        }
         dispatch.push(format!("CPP-K{}", k));
         sm_text.push_str(&sm.text());
         native_text.push_str(&sm.native_text());

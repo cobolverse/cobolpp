@@ -1,0 +1,7 @@
+tests/verify/defer.cobpp:12: ruled out: N PIC 9(2) can't hold its next value in this PERFORM VARYING
+tests/verify/defer.cobpp:29: ruled out: SHUT: ENSURES BUSY = 0 doesn't hold
+tests/verify/defer.cobpp:38: ruled out: K IN SHUT PIC 9(2) can't hold the result
+tests/verify/defer.cobpp:47: not ruled out: LEAKY: ENSURES BUSY = 0 doesn't hold
+    K IN LEAKY = 4, whenever LEAKY is performed
+tests/verify/defer.cobpp:53: ruled out: K IN LEAKY PIC 9(2) can't hold the result
+5 checks: 4 proved, 0 fail, 1 not proved, 0 never reached

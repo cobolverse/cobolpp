@@ -1,0 +1,69 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DEFERGO.
+      *> DEFER in goroutines: each task has its own, its end and GOBACK
+      *> run what it deferred and reached, last first, and DEFER CLOSE
+      *> of a channel tells the receiver there is no more. Main runs its
+      *> own at its end. What the workers did is in HIST, one digit a
+      *> step: 9 for its end, 2 and 1 for what it deferred.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 NUMS         CHANNEL PIC 9.
+       01 N            PIC 9 VALUE 0.
+       01 K            PIC 9.
+       01 DONE         WAIT-GROUP.
+       01 HIST.
+          05 H         PIC 9(4) VALUE 0 OCCURS 3 INDEXED BY HX.
+       PROCEDURE DIVISION.
+           DEFER DISPLAY "main: deferred, at its end"
+           GO ROUTINE COUNT-TO USING 3
+           PERFORM UNTIL N = 9
+               RECEIVE NUMS INTO N
+                   ON CLOSED MOVE 9 TO N
+                   NOT ON CLOSED DISPLAY F"got {N}"
+               END-RECEIVE
+           END-PERFORM
+           ADD 3 TO DONE
+           GO ROUTINE WORKER USING 1
+           GO ROUTINE WORKER USING 2
+           GO ROUTINE WORKER USING 3
+           WAIT DONE
+           PERFORM VARYING K FROM 1 BY 1 UNTIL K > 3
+               DISPLAY "worker " K ": " H (K)
+           END-PERFORM.
+
+       ROUTINE COUNT-TO.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 UPTO         PIC 9.
+       01 I            PIC 9.
+       PROCEDURE DIVISION USING UPTO.
+           DEFER CLOSE NUMS
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > UPTO
+               SEND I TO NUMS
+           END-PERFORM.
+       END ROUTINE COUNT-TO.
+
+       ROUTINE WORKER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 WHO          PIC 9.
+       PROCEDURE DIVISION USING WHO.
+           DEFER SUBTRACT 1 FROM DONE
+           DEFER
+               SET HX TO WHO
+               COMPUTE H (HX) = H (HX) * 10 + 1
+           END-DEFER
+           YIELD
+           IF WHO = 2
+               GOBACK
+           END-IF
+           IF WHO = 3
+               DEFER
+                   SET HX TO WHO
+                   COMPUTE H (HX) = H (HX) * 10 + 2
+               END-DEFER
+           END-IF
+           YIELD
+           SET HX TO WHO
+           COMPUTE H (HX) = H (HX) * 10 + 9.
+       END ROUTINE WORKER.

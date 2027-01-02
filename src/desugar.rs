@@ -22,6 +22,7 @@
 //! | `MATCH X WHEN v ... END-MATCH`        | `EVALUATE TRUE WHEN <88> ...`, checked exhaustive |
 //! | `SET U TO V` (U a union)              | `SET CPP-V-U-V TO TRUE INITIALIZE V`             |
 //! | `F"x = {X}"`                          | the literal `"@CPPF1@"`; lowering builds the text |
+//! | `DEFER stmt`, `DEFER ... END-DEFER`   | `MOVE 1 TO CPP-DEFER-n`; paragraph `CPP-DEFERS` runs the set ones, last first, on each way out |
 
 use cobfront::diag::{Diagnostic, Pos};
 use cobfront::lexer::{lex_str, TokKind, Token};
@@ -167,6 +168,7 @@ const VERBS: &[&str] = &[
     "FREE",
     "ENTRY",
     "EXEC",
+    "DEFER",
 ];
 
 fn is_verb(t: &Token) -> bool {
@@ -356,6 +358,8 @@ struct Ctx<'a> {
     nocase: Vec<String>,
     /// Where RAISE goes from here.
     place: Place,
+    /// The PERFORMed ROUTINE being masked has DEFERs: leaving it runs them first.
+    defers: bool,
     errors: bool,
     fair: usize,
     /// Every declared data name: CHANGES can still be one.
@@ -577,7 +581,12 @@ pub fn run(toks: Vec<Token>) -> Desugared {
 
     // ---- modules: X IN MODULE becomes MODULE--X everywhere
     let (msrc, rsrc): (Vec<RoutineSrc>, Vec<RoutineSrc>) = rsrc.into_iter().partition(|r| r.module);
-    let (started, performed) = performed(&main_body, &rsrc, &msrc, &tpl_procs, &mut out.diagnostics);
+    // CLOSE of a CHANNEL is no file's: a DEFER of it can't fail
+    let chan_names: HashSet<String> = (2..pd)
+        .filter(|&k| w(&toks[k], "CHANNEL") && is_level(&toks[k - 2]).is_some() && toks[k - 1].kind == TokKind::Word)
+        .map(|k| toks[k - 1].up.clone())
+        .collect();
+    let (started, performed) = performed(&main_body, &rsrc, &msrc, &tpl_procs, &chan_names, &mut out.diagnostics);
     let mods: HashMap<String, ModInfo> =
         msrc.iter().map(|m| (m.name.clone(), mod_info(m))).collect();
     let mut qd = vec![];
@@ -923,11 +932,20 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         claims: vec![],
         nocase: vec![],
         place: Place::Program,
+        defers: false,
         errors: false,
         fair: 0,
         declared: &declared,
     };
     let first_pos = toks.first().map(|t| t.pos).unwrap_or_default();
+    let main_body = match defers(&main_body, Place::Program, &chan_names, &declared, &mut ctx.diags) {
+        Some(dd) => {
+            ctx.decls.extend(dd.data);
+            ctx.errors |= dd.close;
+            dd.body
+        }
+        None => main_body,
+    };
     let main_masked = mask(&main_body, &mut ctx);
     let tpl_procs = mask(&tpl_procs, &mut ctx);
     let mut qd = vec![];
@@ -945,8 +963,15 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     for r in &rsrc {
         ctx.place = Place::Started;
         let fbefore = ctx.fstrings.len();
-        let body = mask(&r.body, &mut ctx);
         let mut locals = r.data.clone();
+        let body = match defers(&r.body, Place::Started, &chan_names, &declared, &mut ctx.diags) {
+            Some(dd) => {
+                locals.extend(dd.data);
+                ctx.errors |= dd.close;
+                mask(&dd.body, &mut ctx)
+            }
+            None => mask(&r.body, &mut ctx),
+        };
         locals.extend(std::mem::take(&mut ctx.decls));
         // local names, index names and paragraph names
         let mut names = HashSet::new();
@@ -1055,8 +1080,15 @@ pub fn run(toks: Vec<Token>) -> Desugared {
 
     // ---- routines that are PERFORMed: a paragraph, and items under ROUTINE--NAME
     ctx.place = Place::Performed;
-    for f in fsrc {
+    for mut f in fsrc {
         out.performed.push(f.name.clone());
+        ctx.defers = false;
+        if let Some(dd) = defers(&f.body, Place::Performed, &chan_names, &declared, &mut ctx.diags) {
+            ctx.defers = !dd.data.is_empty();
+            ctx.errors |= dd.close;
+            f.body = dd.body;
+            f.data.extend(dd.data);
+        }
         let mut body = own_body(&f, &mut ctx.diags);
         let mi = mod_info(&f);
         let at = after_claims(&body);
@@ -1086,6 +1118,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
             holes_map(s, |t| rn.apply(&qualify(t, &mods, None, &mut qd), false));
         }
     }
+    ctx.defers = false;
     ctx.diags.extend(qd);
 
     if ctx.errors {
@@ -1850,6 +1883,11 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                     }
                 }
             }
+            "DEFER" | "END-DEFER" if !ctx.declared.contains("DEFER") => {
+                // what is left after the ROUTINEs and the program had theirs taken out
+                ctx.err(pos, if x.up == "DEFER" { "DEFER goes in a ROUTINE or in the program, not in a MODULE or a template" } else { "END-DEFER without DEFER" });
+                i += 1;
+            }
             "GO" if word_at(t, i + 1, "ROUTINE") => {
                 let r = t.get(i + 2).map(|y| y.up.clone()).unwrap_or_default();
                 if !ctx.routines.contains(&r) {
@@ -1969,18 +2007,19 @@ fn raises(t: &[Token]) -> bool {
     t.iter().any(|x| w(x, "RAISE"))
 }
 
+/// An error that nobody handles: say what it was and stop with code 2.
+const STOP_WITH_ERROR: &str = "IF ERROR-STATUS = SPACES DISPLAY \"error: \" FUNCTION TRIM(ERROR-TEXT) UPON SYSERR \
+     ELSE DISPLAY \"error: \" FUNCTION TRIM(ERROR-TEXT) \", status \" ERROR-STATUS UPON SYSERR END-IF \
+     MOVE 2 TO RETURN-CODE STOP RUN";
+
 /// What a raised error does where it is raised: a PERFORMed ROUTINE gives it
 /// to whoever performed it, and in the program's own paragraphs it ends the run.
 fn leave(ctx: &mut Ctx, pos: Pos) -> Vec<Token> {
     ctx.errors = true;
     match ctx.place {
+        Place::Performed if ctx.defers => gen("MOVE 1 TO CPP-FAILED PERFORM CPP-DEFERS EXIT PARAGRAPH", pos),
         Place::Performed => gen("MOVE 1 TO CPP-FAILED EXIT PARAGRAPH", pos),
-        Place::Program => gen(
-            "IF ERROR-STATUS = SPACES DISPLAY \"error: \" FUNCTION TRIM(ERROR-TEXT) UPON SYSERR \
-             ELSE DISPLAY \"error: \" FUNCTION TRIM(ERROR-TEXT) \", status \" ERROR-STATUS UPON SYSERR END-IF \
-             MOVE 2 TO RETURN-CODE STOP RUN",
-            pos,
-        ),
+        Place::Program => gen(STOP_WITH_ERROR, pos),
         Place::Started => {
             ctx.err(pos, "nobody waits for a ROUTINE started with GO ROUTINE, so it can't RAISE; use ON ERROR");
             vec![]
@@ -1988,9 +2027,9 @@ fn leave(ctx: &mut Ctx, pos: Pos) -> Vec<Token> {
     }
 }
 
-fn callee(r: &RoutineSrc) -> Callee {
+fn callee(r: &RoutineSrc, chans: &HashSet<String>) -> Callee {
     let own = |v: &[String]| v.iter().map(|n| scoped(&r.name, n)).collect();
-    Callee { takes: own(&r.using), gives: own(&r.returning), fails: raises(&r.body) }
+    Callee { takes: own(&r.using), gives: own(&r.returning), fails: raises(&r.body) || defers_close(&r.body, chans) }
 }
 
 /// The ROUTINEs that GO ROUTINE starts, and those that are PERFORMed.
@@ -1999,6 +2038,7 @@ fn performed(
     routines: &[RoutineSrc],
     modules: &[RoutineSrc],
     templates: &[Token],
+    chans: &HashSet<String>,
     diags: &mut Vec<Diagnostic>,
 ) -> (HashSet<String>, HashMap<String, Callee>) {
     let mut started = HashSet::new();
@@ -2011,13 +2051,13 @@ fn performed(
             let Some(r) = t.get(k + 1).filter(|_| w(&t[k], "PERFORM")).and_then(|n| routines.iter().find(|r| r.name == n.up)) else {
                 continue;
             };
-            callees.insert(r.name.clone(), callee(r));
+            callees.insert(r.name.clone(), callee(r, chans));
         }
     }
     for r in routines {
         // only PERFORM can use what it returns
         if !r.returning.is_empty() {
-            callees.insert(r.name.clone(), callee(r));
+            callees.insert(r.name.clone(), callee(r, chans));
         }
         let mut e = |m: String| diags.push(Diagnostic::error(r.pos, m));
         if callees.contains_key(&r.name) {
@@ -2056,7 +2096,8 @@ fn fresh(r: &RoutineSrc) -> Vec<Token> {
     for (name, es) in records(d) {
         let (s, e) = es[0];
         let has = |s: usize, e: usize, x: &str| (s..e).any(|k| w(&d[k], x));
-        if name.is_empty() || r.using.contains(&name) || is_level(&d[s]) == Some(78) || has(s, e, "CONSTANT") || has(s, e, "REDEFINES") {
+        // where DEFER keeps a first error is set when it is used
+        if name.is_empty() || name.starts_with("CPP-KEPT-") || r.using.contains(&name) || is_level(&d[s]) == Some(78) || has(s, e, "CONSTANT") || has(s, e, "REDEFINES") {
             continue;
         }
         // a MOVE for each VALUE where that means the same, which verify can follow
@@ -2663,4 +2704,269 @@ fn expand_like(t: Vec<Token>, d: &mut Vec<Diagnostic>) -> Vec<Token> {
         k = e + 1;
     }
     out
+}
+
+// ---------------------------------------------------------------- DEFER
+
+/// Where a DEFER's statement is: `(from, to, next)`, the statement being
+/// `t[from..to]` and `next` the first token after the DEFER; `block` for
+/// `DEFER ... END-DEFER`. `i` is the DEFER.
+fn defer_extent(t: &[Token], i: usize) -> (usize, usize, usize, bool) {
+    let from = i + 1;
+    let mut e = from;
+    while e < t.len() && t[e].kind != TokKind::Period && !w(&t[e], "DEFER") {
+        if w(&t[e], "END-DEFER") {
+            return (from, e, e + 1, true);
+        }
+        e += 1;
+    }
+    let mut e = from + 1;
+    while e < t.len() && t[e].kind != TokKind::Period && !is_verb(&t[e]) {
+        e += 1;
+    }
+    let e = e.min(t.len()).max(from.min(t.len()));
+    (from, e, e, false)
+}
+
+/// Is the PERFORM at `i` an inline one, and does it loop?
+fn inline_perform(t: &[Token], i: usize) -> Option<bool> {
+    let n = t.get(i + 1)?;
+    if n.kind != TokKind::Word {
+        return Some(true); // PERFORM 3 TIMES
+    }
+    if ["UNTIL", "VARYING", "WITH", "TEST", "FOREVER"].contains(&n.up.as_str()) || word_at(t, i + 2, "TIMES") {
+        return Some(true);
+    }
+    if is_verb(n) {
+        return Some(false); // PERFORM DISPLAY "x" END-PERFORM runs once
+    }
+    None
+}
+
+/// The files a deferred CLOSE closes, each with its own phrases (`WITH LOCK`).
+fn close_files(t: &[Token], i: usize, channels: &HashSet<String>) -> Option<(Vec<Vec<Token>>, usize)> {
+    const PHRASE: &[&str] = &["WITH", "LOCK", "NO", "REWIND", "REEL", "UNIT", "FOR", "REMOVAL"];
+    let mut files: Vec<Vec<Token>> = vec![];
+    let mut j = i + 1;
+    while j < t.len() && t[j].kind == TokKind::Word && !is_verb(&t[j]) && !w(&t[j], "ON") && !w(&t[j], "OR") {
+        if PHRASE.contains(&t[j].up.as_str()) && !files.is_empty() {
+            files.last_mut().unwrap().push(t[j].clone());
+        } else {
+            files.push(vec![t[j].clone()]);
+        }
+        j += 1;
+    }
+    let handled = w_at(t, j, &["ON", "ERROR"]) || w_at(t, j, &["OR", "RAISE"]);
+    if files.is_empty() || handled || files.iter().any(|f| channels.contains(&f[0].up)) {
+        return None;
+    }
+    Some((files, j))
+}
+
+/// Does a ROUTINE's body defer the CLOSE of a file? Then it can fail.
+fn defers_close(t: &[Token], channels: &HashSet<String>) -> bool {
+    (0..t.len()).any(|i| {
+        if !w(&t[i], "DEFER") {
+            return false;
+        }
+        let (from, to, _, _) = defer_extent(t, i);
+        (from..to).any(|k| w(&t[k], "CLOSE") && close_files(&t[..to], k, channels).is_some())
+    })
+}
+
+/// After a deferred CLOSE: its failure is the error, unless there already is one.
+const FIRST_ERROR: &str = "ON ERROR IF CPP-KEPT-FAILED = 0 MOVE 1 TO CPP-KEPT-FAILED \
+     MOVE ERROR-STATUS TO CPP-KEPT-STATUS MOVE ERROR-TEXT TO CPP-KEPT-TEXT END-IF END-ERROR";
+
+/// What a body with DEFERs becomes.
+struct Deferred {
+    body: Vec<Token>,
+    /// Its flags (and where a first error is kept): data for the body's owner.
+    data: Vec<Token>,
+    /// A deferred CLOSE keeps the first error.
+    close: bool,
+}
+
+/// `DEFER statement` or `DEFER ... END-DEFER` in a ROUTINE or in the main
+/// program. Each DEFER becomes `MOVE 1 TO CPP-DEFER-n`, and the paragraph
+/// CPP-DEFERS runs, last first, those whose flag is set. Every way out of the
+/// body PERFORMs it first: GOBACK, the end, and in a PERFORMed ROUTINE a
+/// raised error and EXIT PARAGRAPH. STOP RUN and a panic don't.
+///
+/// A DEFER goes in the first paragraph, outside loops, so that it is reached
+/// once at most and the order it was reached in is the order it is written in.
+fn defers(
+    t: &[Token],
+    place: Place,
+    channels: &HashSet<String>,
+    declared: &HashSet<String>,
+    diags: &mut Vec<Diagnostic>,
+) -> Option<Deferred> {
+    if declared.contains("DEFER") || !t.iter().any(|x| w(x, "DEFER")) {
+        return None;
+    }
+    let who = if place == Place::Program { "the program" } else { "the ROUTINE" };
+    let at_start = |k: usize| k == 0 || t[k - 1].kind == TokKind::Period;
+    let header = |k: usize| {
+        at_start(k)
+            && t[k].kind == TokKind::Word
+            && !is_verb(&t[k])
+            && (period_at(t, k + 1) || (word_at(t, k + 1, "SECTION") && period_at(t, k + 2)))
+    };
+    // the first paragraph: the statements before any header, or the first
+    // named paragraph when the body starts with one
+    let (a, named) = if place != Place::Performed && !t.is_empty() && header(0) {
+        (if period_at(t, 1) { 2 } else { 3 }, Some(t[0].up.clone()))
+    } else {
+        (0, None)
+    };
+    let b = (a..t.len()).find(|&k| header(k)).unwrap_or(t.len());
+    let again = named.as_ref().filter(|n| t[1..].iter().any(|x| x.kind == TokKind::Word && &x.up == *n));
+
+    let mut out: Vec<Token> = vec![];
+    let mut sites: Vec<Vec<Token>> = vec![];
+    let mut loops: Vec<bool> = vec![];
+    let mut at_b = None;
+    let mut i = 0;
+    while i < t.len() {
+        if i == b {
+            at_b = Some(out.len());
+        }
+        let x = &t[i];
+        let pos = x.pos;
+        if x.kind == TokKind::Period {
+            loops.clear();
+        }
+        if w(x, "PERFORM") && !(i > 0 && w(&t[i - 1], "EXIT")) {
+            if let Some(l) = inline_perform(t, i) {
+                loops.push(l);
+            }
+        }
+        if w(x, "END-PERFORM") {
+            loops.pop();
+        }
+        if w(x, "DEFER") {
+            let (from, to, next, block) = defer_extent(t, i);
+            let s = &t[from..to];
+            let mut problem = None;
+            if i < a || i >= b {
+                problem = Some(format!("DEFER goes in the first paragraph of {}: after a paragraph header it could be reached more than once", who));
+            } else if let Some(n) = again {
+                problem = Some(format!("DEFER can't go in paragraph {}: GO TO or PERFORM can run it again; put the DEFER before that header", n));
+            } else if loops.iter().any(|l| *l) {
+                problem = Some("DEFER can't go inside a loop: each DEFER has one flag, so it is reached once at most".to_string());
+            } else if s.is_empty() || !is_verb(&s[0]) {
+                problem = Some("DEFER needs a statement: DEFER CLOSE CUSTOMER-FILE".to_string());
+            } else if !block
+                && (["IF", "EVALUATE", "SEARCH", "MATCH", "SELECT"].contains(&s[0].up.as_str())
+                    || (w(&s[0], "PERFORM") && inline_perform(s, 0).is_some())
+                    || s.iter().any(|y| ["ON", "AT", "INVALID", "OVERFLOW", "EXCEPTION"].contains(&y.up.as_str()) && y.kind == TokKind::Word))
+            {
+                problem = Some(format!("DEFER {} ...: write DEFER ... END-DEFER around a statement with its own phrases or END-{}", s[0].up, s[0].up));
+            }
+            for k in 0..s.len() {
+                let y = &s[k];
+                if y.kind != TokKind::Word {
+                    continue;
+                }
+                let wait = ["SEND", "RECEIVE", "SELECT", "YIELD", "WAIT"].contains(&y.up.as_str());
+                let leaves = ["GOBACK", "STOP"].contains(&y.up.as_str())
+                    || (w(y, "RAISE") && !declared.contains("RAISE"))
+                    || (w(y, "EXIT") && ["PROGRAM", "PARAGRAPH", "SECTION"].iter().any(|z| word_at(s, k + 1, z)))
+                    || (w(y, "GO") && !word_at(s, k + 1, "ROUTINE"))
+                    || (w(y, "NEXT") && word_at(s, k + 1, "SENTENCE"));
+                if wait {
+                    problem.get_or_insert(format!("a deferred statement can't wait: no {} in a DEFER", y.up));
+                } else if leaves {
+                    problem.get_or_insert(format!("a deferred statement can't leave {}: no {} in a DEFER", who, y.up));
+                }
+            }
+            match problem {
+                Some(p) => diags.push(Diagnostic::error(pos, p)),
+                None => {
+                    sites.push(s.to_vec());
+                    out.extend(gen(&format!("MOVE 1 TO CPP-DEFER-{}", sites.len()), pos));
+                }
+            }
+            i = next.max(i + 1);
+            continue;
+        }
+        let leaves = w(x, "GOBACK")
+            || (place == Place::Started && w_at(t, i, &["EXIT", "PROGRAM"]))
+            || (place == Place::Performed && i < b && w_at(t, i, &["EXIT", "PARAGRAPH"]));
+        if leaves {
+            out.extend(gen("PERFORM CPP-DEFERS", pos));
+        }
+        out.push(x.clone());
+        i += 1;
+    }
+    if sites.is_empty() {
+        // each DEFER was refused: the errors say why, and nothing runs
+        return Some(Deferred { body: out, data: vec![], close: false });
+    }
+    let pos = t[0].pos;
+    if place == Place::Started {
+        let clear: String = (1..=sites.len()).map(|n| format!("MOVE 0 TO CPP-DEFER-{} ", n)).collect();
+        out.splice(a..a, gen(&clear, pos));
+    }
+    if out.last().map(|y| y.kind != TokKind::Period).unwrap_or(true) {
+        out.extend(gen("CONTINUE .", pos));
+        at_b = at_b.or(Some(out.len()));
+    }
+    match place {
+        Place::Performed => {
+            // falling off the end of its first statements leaves it
+            let k = at_b.unwrap_or(out.len());
+            out.splice(k..k, gen("PERFORM CPP-DEFERS .", pos));
+        }
+        _ => out.extend(gen("CPP-DEFER-END. PERFORM CPP-DEFERS GOBACK.", pos)),
+    }
+    let keep = "MOVE CPP-FAILED TO CPP-KEPT-FAILED MOVE ERROR-STATUS TO CPP-KEPT-STATUS MOVE ERROR-TEXT TO CPP-KEPT-TEXT";
+    let mut close = false;
+    let mut para = gen("CPP-DEFERS.", pos);
+    let mut runs = vec![];
+    for (n, s) in sites.iter().enumerate().rev() {
+        runs.extend(gen(&format!("IF CPP-DEFER-{} = 1", n + 1), s[0].pos));
+        let mut k = 0;
+        while k < s.len() {
+            if w(&s[k], "CLOSE") {
+                if let Some((files, e)) = close_files(s, k, channels) {
+                    close = true;
+                    for f in files {
+                        runs.extend(gen("CLOSE", s[k].pos));
+                        runs.extend(f);
+                        runs.extend(gen(FIRST_ERROR, s[k].pos));
+                    }
+                    k = e;
+                    continue;
+                }
+            }
+            runs.push(s[k].clone());
+            k += 1;
+        }
+        runs.extend(gen("END-IF", s[0].pos));
+    }
+    if close {
+        para.extend(gen(keep, pos));
+    }
+    para.extend(runs);
+    if close {
+        para.extend(gen(
+            "MOVE CPP-KEPT-FAILED TO CPP-FAILED MOVE CPP-KEPT-STATUS TO ERROR-STATUS MOVE CPP-KEPT-TEXT TO ERROR-TEXT",
+            pos,
+        ));
+        if place != Place::Performed {
+            // nobody is there to be given the error
+            para.extend(gen("IF ERROR-RAISED", pos));
+            para.extend(gen(STOP_WITH_ERROR, pos));
+            para.extend(gen("END-IF", pos));
+        }
+    }
+    para.extend(gen(".", pos));
+    out.extend(para);
+    let mut data: String = (1..=sites.len()).map(|n| format!("01 CPP-DEFER-{} PIC 9 VALUE 0. ", n)).collect();
+    if close {
+        data += "01 CPP-KEPT-FAILED PIC 9. 01 CPP-KEPT-STATUS PIC XX. 01 CPP-KEPT-TEXT PIC X(80).";
+    }
+    Some(Deferred { body: out, data: gen(&data, pos), close })
 }

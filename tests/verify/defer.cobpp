@@ -1,0 +1,54 @@
+      *> verify follows what was deferred on every way out of a ROUTINE,
+      *> before it checks ENSURES. SHUT's holds on all three ways out,
+      *> because its DEFER puts BUSY back. LEAKY's doesn't hold when it
+      *> raises before it gets to its DEFER.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DEFERV IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 BUSY         PIC 9 VALUE 0.
+       01 N            PIC 9(2).
+       PROCEDURE DIVISION.
+           PERFORM VARYING N FROM 1 BY 1 UNTIL N > 5
+               PERFORM SHUT USING N
+                   ON ERROR CONTINUE
+               END-ERROR
+           END-PERFORM
+           PERFORM LEAKY USING 1
+               ON ERROR CONTINUE
+           END-ERROR
+           DISPLAY F"busy {BUSY}"
+           STOP RUN.
+
+       ROUTINE SHUT.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 K            PIC 9(2).
+       PROCEDURE DIVISION USING K.
+           CHANGES BUSY
+           ENSURES BUSY = 0.
+           MOVE 1 TO BUSY
+           DEFER MOVE 0 TO BUSY
+           IF K > 3
+               RAISE "too many"
+           END-IF
+           IF K = 2
+               GOBACK
+           END-IF
+           ADD 1 TO K.
+       END ROUTINE SHUT.
+
+       ROUTINE LEAKY.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 K            PIC 9(2).
+       PROCEDURE DIVISION USING K.
+           CHANGES BUSY
+           ENSURES BUSY = 0.
+           MOVE 1 TO BUSY
+           IF K > 3
+               RAISE "too many"
+           END-IF
+           DEFER MOVE 0 TO BUSY
+           ADD 1 TO K.
+       END ROUTINE LEAKY.

@@ -58,6 +58,9 @@ class Gen:
         self.routines = []
         self.raising = set()
         self.file = self.r.random() < .3
+        # writing what a DEFER holds: it runs where the ROUTINE or the program is left
+        self.indefer = False
+        self.deferred = False
 
     def declare(self):
         r, out = self.r, []
@@ -327,7 +330,7 @@ class Gen:
                 claim = [body.pop(0)] if body[0].startswith("INVARIANT") else []
                 body = claim + [f"ADD 1 TO I{i}"] + body
                 return [f"MOVE 0 TO I{i}", f"PERFORM {after}UNTIL I{i} >= {r.randint(1, 6)}"] + self.ind(body) + ["END-PERFORM"]
-            if x < .97 and self.inputs and not self.loops and not self.inpara:
+            if x < .97 and self.inputs and not self.loops and not self.inpara and not self.indefer:
                 v = r.choice([v for v in self.vars if not v.usage and not v.scale and not v.signed] or [None])
                 if v is None:
                     return self.mark()
@@ -355,11 +358,26 @@ class Gen:
         out = f"PERFORM {name} USING {' '.join(args)} RETURNING {back}"
         if name not in self.raising:
             return [out]
-        # RAISE isn't for a ROUTINE's own paragraphs, and makes this one raise too
-        if r.random() < .3 and not self.inpara:
+        # RAISE isn't for a ROUTINE's own paragraphs or a DEFER, and makes this one raise too
+        if r.random() < .3 and not self.inpara and not self.indefer:
             return [out + " OR RAISE"]
         out = [out, "    ON ERROR", f"        MOVE {self.lit(small=True)} TO {self.target()}"]
         return out + (["    NOT ON ERROR"] + self.ind(self.ind(self.mark())) if r.random() < .5 else []) + ["END-ERROR"]
+
+    def defer(self):
+        """A DEFER at the top of a body: not in a loop, sometimes in an IF, so perhaps never reached."""
+        r = self.r
+        self.indefer, self.deferred = True, True
+        try:
+            if r.random() < .3:
+                out = [f"DEFER MOVE {self.lit(small=True)} TO {self.target()}"]
+            else:
+                out = ["DEFER"] + self.ind(self.block(r.randint(1, 2)) + (self.mark() if r.random() < .6 else [])) + ["END-DEFER"]
+        finally:
+            self.indefer = False
+        if r.random() < .3:
+            return [f"IF {self.cond(2)}"] + self.ind(out) + ["END-IF"]
+        return out
 
     def files(self):
         """Write a file and read it back."""
@@ -368,7 +386,9 @@ class Gen:
         out = [r.choice(["OPEN OUTPUT FF OR RAISE", "OPEN OUTPUT FF"])]
         for _ in range(n):
             out += [f"MOVE {self.lit(small=True)} TO FN", f'MOVE "{self.word(2)}" TO FX', r.choice(["WRITE FR OR RAISE", "WRITE FR"])]
-        out += ["CLOSE FF", "OPEN INPUT FF OR RAISE", "MOVE 88 TO FN", "MOVE 0 TO I3", f"PERFORM UNTIL I3 >= {r.randint(1, 5)}", "    ADD 1 TO I3"]
+        later = r.random() < .5
+        out += ["CLOSE FF", "OPEN INPUT FF OR RAISE"] + (["DEFER CLOSE FF"] if later else [])
+        out += ["MOVE 88 TO FN", "MOVE 0 TO I3", f"PERFORM UNTIL I3 >= {r.randint(1, 5)}", "    ADD 1 TO I3"]
         out += r.choice([
             ["    READ FF AT END MOVE 9 TO I3 END-READ OR RAISE"],
             ["    READ FF", "        ON ERROR MOVE 7 TO I3"] + (["        NOT ON ERROR"] + self.ind(self.ind(self.ind(self.mark()))) if r.random() < .6 else []) + ["    END-ERROR"],
@@ -376,6 +396,9 @@ class Gen:
             ["    READ FF"],
         ])
         self.last = "FN"
+        if later:
+            self.deferred = True
+            return out + self.ind(self.mark()) + ["END-PERFORM"] + self.mark()
         return out + self.ind(self.mark()) + ["END-PERFORM", "CLOSE FF"] + self.mark()
 
     def routine(self, name):
@@ -400,9 +423,13 @@ class Gen:
         again = r.random() < .5
         if again:
             b += self.mark() + ["MOVE T0 (1) TO TC", "MOVE 5 TO T0 (1)", f'MOVE "Z" TO {self.text[0].name}', "MOVE 4 TO KA IN K1"]
+        if r.random() < .4:
+            b += self.defer()
         if name in self.raising:
             b += [f"IF {self.cond(2)} RAISE \"no\" END-IF"]
         b += self.block(r.randint(0, 1) if again else r.randint(1, 4))
+        if r.random() < .3:
+            b += self.defer()
         if r.random() < .3:
             b += [f"IF {self.cond(2)} GOBACK END-IF"] + self.block(1)
         if gives.kind != "text" and r.random() < (.8 if again else .5):
@@ -444,6 +471,10 @@ class Gen:
             self.paras.append(name)
         self.inpara = False
         main = self.block(r.randint(3, 8)) if not self.focus else [x for _ in range(r.randint(2, 5)) for x in self.stmt() + self.mark()]
+        self.deferred = False
+        if r.random() < .3:
+            # between statements: before them or after them
+            main = self.defer() + main if r.random() < .5 else main + self.defer()
         if self.file:
             self.vars.append(Var("FN", "9(3)", "", 3))
             main += self.files() + self.block(1)
@@ -453,7 +484,8 @@ class Gen:
             main = twice + main if r.random() < .5 else main + twice
         if r.random() < .3:
             main += [f"IF {self.cond(1)} GO TO SKIP-TO END-IF"] + self.block(2) + [".", ("A", "SKIP-TO.")]
-        code = main + self.mark() + ["STOP RUN."]
+        # GOBACK runs what main deferred, STOP RUN doesn't
+        code = main + self.mark() + ["GOBACK." if self.deferred and r.random() < .8 else "STOP RUN."]
         for n, b in bodies:
             code.append(("A", n + "."))
             code += b + ["."]

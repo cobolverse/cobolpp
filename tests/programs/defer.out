@@ -1,0 +1,27 @@
+way 1
+  at the end
+  deferred C
+  deferred A
+way 2
+  deferred A
+way 3
+  deferred A
+way 4
+  deferred B
+  deferred A
+  error: raised
+way 5
+  deferred B
+  deferred A
+  error: failed
+log 1
+  logged
+  no error
+log 2
+  logged
+  error: CLOSE LOG-FILE failed at line 80 [42]
+log 3
+  error: an earlier error []
+main: first of two
+main: how is 4
+main: last

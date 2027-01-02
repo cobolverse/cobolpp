@@ -1,0 +1,5 @@
+closed it already
+the DISPLAY deferred last runs first
+--- stderr
+error: CLOSE OUT-FILE failed at line 16, status 42
+--- exit 2
