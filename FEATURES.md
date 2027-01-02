@@ -57,6 +57,8 @@ are in COBOL++ now. [ROADMAP.md](ROADMAP.md) has the work in order, as tasks.
 - **Strict programs.** The mistakes COBOL is known for are silent: lost high digits, cut text, a
   subscript past its table. Every one can be seen at the statement where it happens, so a strict
   program stops there. The checks are plain COBOL (an IF, ON SIZE ERROR), so nothing else changes.
+  Lost cents can be seen in the PICTUREs alone, so a strict program that could drop decimals without
+  saying ROUNDED or ROUNDED MODE IS TRUNCATION is refused before it runs.
 - **Contracts and a verifier.** COBOL suits proof better than most languages: no pointers in ordinary
   code, no heap, exact decimals, tables of a fixed size. `CHANGES` also names what a paragraph may
   touch, which is the information global data hides. What Z3 proves needs no check at run time.

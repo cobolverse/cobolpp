@@ -9,7 +9,7 @@ source = "git+https://github.com/cobolverse/cobfront#a00c5be3c95c392696cd5bad070
 
 [[package]]
 name = "cobolpp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cobfront",
 ]

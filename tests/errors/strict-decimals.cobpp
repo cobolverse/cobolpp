@@ -1,0 +1,38 @@
+      *> A strict program says what happens to decimals a target can't
+      *> keep: ROUNDED, a ROUNDED MODE, or ROUNDED MODE IS TRUNCATION.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. CENTS IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A PIC 9(5) VALUE 100.
+       01 B PIC 9(5)V99.
+       01 W PIC 9(5).
+       01 R PIC 9(3).
+       01 Q PIC 9(5).
+       01 S PIC 9V9.
+       01 E PIC ZZZZ9.
+       PROCEDURE DIVISION.
+           COMPUTE B = A / 3
+           MOVE B TO W
+           MOVE 12.5 TO W E
+           ADD B TO W
+           MULTIPLY B BY A
+           COMPUTE W = FUNCTION SQRT(A)
+           DIVIDE B BY 3 GIVING Q REMAINDER R
+           PERFORM VARYING W FROM 0.5 BY 1 UNTIL W > 3
+               CONTINUE
+           END-PERFORM
+           PERFORM VARYING S FROM 0 BY 0.25 UNTIL S > 1
+               CONTINUE
+           END-PERFORM
+      *>   these say what they mean, or lose nothing
+           COMPUTE B ROUNDED = A / 3
+           COMPUTE W ROUNDED MODE IS TRUNCATION = B
+           COMPUTE W ROUNDED MODE IS NEAREST-EVEN = B
+           COMPUTE B = A / 4
+           COMPUTE B = A * 1.50
+           MOVE 12.00 TO W
+           MOVE W TO B
+           DIVIDE A BY 3 GIVING Q REMAINDER R
+           COMPUTE W = FUNCTION INTEGER(B)
+           STOP RUN.

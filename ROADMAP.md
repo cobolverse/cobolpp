@@ -25,7 +25,7 @@ One task, one pull request.
 | | **First: keep today's promises** | | | |
 | 1 | Each task has its own error | S | | done |
 | 2 | `SELECT FAIR` | S | | done |
-| 3 | A strict program can't lose cents | M | | open |
+| 3 | A strict program can't lose cents | M | | done |
 | 4 | Tests that can't pass by skipping, and an `AGENTS.md` | S | | done |
 | 5 | Source maps and `check --json` | M | | open |
 | | **Bet 1: cleanup and structured concurrency** | | | |
