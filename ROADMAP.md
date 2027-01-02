@@ -15,41 +15,8 @@ Before the bets come five small tasks that make what is already there keep its p
 
 ## Taking a task
 
-Take the first task whose *needs* are done and that has no open pull request. One task, one pull request.
-
-```sh
-apt install gnucobol3 z3       # and Rust, stable
-cargo test                     # COBOLPP_BLESS=1 rewrites .out, .err and .report: read that diff
-cargo build --release && tools/fuzz-verify.py --seeds 1-300 --seconds 60 --asserts 4
-```
-
-Until task 4 is done, **`cargo test` passes without `cobc` and `z3`, having compiled and proved nothing.** Check that
-both are installed before you believe it.
-
-A task is done when:
-
-- it has a program that works in `examples/` or `tests/programs/` (with `.out`), one that is refused in
-  `tests/errors/` (with `.err`) for every new error message, and a `.report` if `verify` has to know about it;
-- a bug fix has a test that failed before it;
-- `verify` models the new construct, or refuses the program and says why. **A false proof is the worst bug this
-  project can have.** After a change to `verify.rs` or `strict.rs`, teach `tools/fuzz-verify.py` the construct, then
-  plant a mistake in the model and see that the fuzzer catches it;
-- programs that don't use it translate to exactly the same COBOL as before, unless the task says otherwise;
-- `README.md`, `FEATURES.md` and the table below are right, and the pull request says what wasn't checked.
-
-Most language tasks change `desugar.rs` and `lower.rs`, so two at once will conflict. Do them one after another, or
-base the second pull request on the first one's branch and say so in it. The output stays plain COBOL: no C file and
-no runtime library. A bug in another cobolverse tool is fixed there, not worked around here.
-
-| Where | What |
-|---|---|
-| `src/desugar.rs` | COBOL++ syntax to COBOL plus markers, before parsing; ROUTINE, RAISE, modules, templates |
-| `src/lower.rs` | markers to COBOL; the scheduler, channels, unions, interfaces, f-strings |
-| `src/io.rs` | what happens when a file operation fails |
-| `src/strict.rs`, `src/verify.rs`, `src/smt.rs` | the checks, their proofs, and the conversation with Z3 |
-| `src/optimize.rs` | the optional passes |
-
-Sizes: **S** is one sitting, **M** a few, **L** needs a short design in the pull request before the code.
+[AGENTS.md](AGENTS.md) says how: which task to take, the commands, where things live, and when a task is done.
+One task, one pull request.
 
 ## The list
 
@@ -59,7 +26,7 @@ Sizes: **S** is one sitting, **M** a few, **L** needs a short design in the pull
 | 1 | Each task has its own error | S | | done |
 | 2 | `SELECT FAIR` | S | | done |
 | 3 | A strict program can't lose cents | M | | open |
-| 4 | Tests that can't pass by skipping, and an `AGENTS.md` | S | | open |
+| 4 | Tests that can't pass by skipping, and an `AGENTS.md` | S | | done |
 | 5 | Source maps and `check --json` | M | | open |
 | | **Bet 1: cleanup and structured concurrency** | | | |
 | 6 | `DEFER` | M | | open |
@@ -119,7 +86,7 @@ decimal point only; for money, the right side is where they go missing.
 
 - Without `cobc` or `z3`, `cargo test` fails and says what to install. `COBOLPP_SKIP_TOOLS=1` brings back the old behaviour and prints what was skipped.
 - `AGENTS.md`, with a `CLAUDE.md` that includes it: where things live, the commands, and the rules under
-  [Taking a task](#taking-a-task), moved there from here.
+  [Taking a task](AGENTS.md#taking-a-task), moved there from here.
 
 ### 5. Source maps and `check --json`
 

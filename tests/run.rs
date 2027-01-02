@@ -1,9 +1,11 @@
 //! Every `.cobpp` under examples/ and tests/programs/ that has a `.out` next
 //! to it is translated, compiled with cobc and run; its stdout, stderr and
-//! exit code must match the `.out`. Without cobc on PATH, only translation is
-//! checked. Every `.cobpp` under tests/errors/ must be refused with the
-//! message in its `.err`. What `cobolpp verify` says about tests/verify/ and
-//! examples/strict/ must match their `.report` (needs z3).
+//! exit code must match the `.out`. Every `.cobpp` under tests/errors/ must be
+//! refused with the message in its `.err`. What `cobolpp verify` says about
+//! tests/verify/ and examples/strict/ must match their `.report`.
+//!
+//! The tests need cobc and z3, and fail without them, saying what to install.
+//! `COBOLPP_SKIP_TOOLS=1` runs what it can without them and prints what it skipped.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -41,12 +43,53 @@ const DIRS: &[&str] = &[
     "tests/programs",
 ];
 
-fn have_cobc() -> bool {
-    Command::new("cobc")
+fn have(tool: &str) -> bool {
+    let exe = match tool {
+        "z3" => std::env::var("COBOLPP_Z3").unwrap_or_else(|_| "z3".into()),
+        t => t.into(),
+    };
+    Command::new(exe)
         .arg("--version")
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
+}
+
+fn skip_tools() -> bool {
+    std::env::var("COBOLPP_SKIP_TOOLS").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
+}
+
+/// Whether `tool` is there. When it isn't, the test fails and says what to install, unless
+/// COBOLPP_SKIP_TOOLS is set: then the caller skips what needs it and says so with `skipped`.
+fn need(tool: &str) -> bool {
+    if have(tool) {
+        return true;
+    }
+    let (why, install) = match tool {
+        "cobc" => (
+            "cobc (GnuCOBOL) is needed to compile and run the test programs",
+            "apt install gnucobol3, or brew install gnucobol",
+        ),
+        "z3" => (
+            "z3 is needed to check what cobolpp verify proves",
+            "apt install z3, brew install z3, or set COBOLPP_Z3 to its path",
+        ),
+        t => panic!("no such tool {}", t),
+    };
+    assert!(
+        skip_tools(),
+        "{} isn't on PATH: {}. Install it ({}), or run COBOLPP_SKIP_TOOLS=1 cargo test to check only what doesn't need it.",
+        tool,
+        why,
+        install
+    );
+    false
+}
+
+/// Says what was skipped for want of `tool`. Straight to stderr, which the test harness doesn't capture.
+fn skipped(tool: &str, what: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "COBOLPP_SKIP_TOOLS: no {}, so skipped {}", tool, what);
 }
 
 /// stdout, then stderr and the exit code when there are any.
@@ -106,7 +149,7 @@ fn run_with(p: &Path, o: &cobolpp::Options) -> String {
 
 #[test]
 fn programs_run() {
-    let cobc = have_cobc();
+    let cobc = need("cobc");
     let mut n = 0;
     for dir in DIRS {
         for p in files(dir) {
@@ -130,6 +173,9 @@ fn programs_run() {
         }
     }
     assert!(n >= 12, "only {} programs have .out files", n);
+    if !cobc {
+        skipped("cobc", &format!("compiling and running {} programs (translated them only)", n));
+    }
 }
 
 /// Every `.cobpp` under tests/verify/ and examples/strict/ has the report of
@@ -137,12 +183,14 @@ fn programs_run() {
 /// weren't proved it does what it does with all of them.
 #[test]
 fn verify_reports() {
-    if Command::new("z3").arg("--version").output().is_err() {
-        assert!(std::env::var("CI").is_err(), "CI needs z3");
-        eprintln!("skipped: no z3");
+    let reports: Vec<PathBuf> = files("tests/verify").into_iter().chain(files("examples/strict")).collect();
+    if !need("z3") {
+        skipped("z3", &format!("checking {} verify reports", reports.len()));
         return;
     }
-    for p in files("tests/verify").into_iter().chain(files("examples/strict")) {
+    let cobc = need("cobc");
+    for p in &reports {
+        let p = p.as_path();
         let v = cobolpp::verify_file(&p, &options(&p), 10).unwrap_or_else(|e| panic!("{}: {:?}", p.display(), e));
         let got = v.report(true);
         // the solver's version and how much it was asked may change
@@ -157,13 +205,16 @@ fn verify_reports() {
             };
             assert_eq!(shown(&got), shown(&std::fs::read_to_string(&out).unwrap_or_default()), "{}", p.display());
         }
-        if have_cobc() {
-            let mut o = options(&p);
+        if cobc {
+            let mut o = options(p);
             o.lower.strict = true;
-            let all = run_with(&p, &o);
+            let all = run_with(p, &o);
             o.lower.proved = v.proved();
-            assert_eq!(all, run_with(&p, &o), "{} without its proved checks", p.display());
+            assert_eq!(all, run_with(p, &o), "{} without its proved checks", p.display());
         }
+    }
+    if !cobc {
+        skipped("cobc", &format!("running {} verified programs without their proved checks", reports.len()));
     }
 }
 
@@ -214,6 +265,8 @@ fn output_is_plain_cobol() {
 
 #[test]
 fn native_optimizations_are_opt_in_and_preserve_semantics() {
+    let cobc = need("cobc");
+    let mut n = 0;
     for dir in DIRS {
         for p in files(dir) {
             let out = p.with_extension("out");
@@ -228,7 +281,8 @@ fn native_optimizations_are_opt_in_and_preserve_semantics() {
             let parsed = cobfront::parse_source(&optimized, "optimized.cob",
                 &mut cobfront::MemLoader::default(), &Default::default());
             assert!(!parsed.has_errors(), "{}: {:?}", p.display(), parsed.render_diagnostics());
-            if have_cobc() {
+            n += 1;
+            if cobc {
                 assert_eq!(std::fs::read_to_string(&out).unwrap(), run_with(&p, &opts),
                            "{} optimized", p.display());
             }
@@ -238,10 +292,14 @@ fn native_optimizations_are_opt_in_and_preserve_semantics() {
             }
         }
     }
+    if !cobc {
+        skipped("cobc", &format!("running {} programs translated with --native-arithmetic --inline-leaves", n));
+    }
 }
 
 #[test]
 fn native_arithmetic_lowering_respects_unsigned_and_aliasing() {
+    let cobc = need("cobc");
     let p = Path::new("tests/optimization/native.cobpp");
     let mut opts = options(p);
     let original = cobolpp::translate_file(p, &opts).unwrap();
@@ -254,17 +312,20 @@ fn native_arithmetic_lowering_respects_unsigned_and_aliasing() {
     assert!(optimized.contains("COMPUTE B = (B + 1)"), "{}", optimized);
     assert!(optimized.contains("COMPUTE DECIMAL-V"), "{}", optimized);
     assert!(optimized.contains("ON SIZE ERROR"), "{}", optimized);
-    if have_cobc() {
+    if cobc {
         assert_eq!(run(p), run_with(p, &opts));
         let loop_p = Path::new("tests/optimization/native-loop.cobpp");
         let want = run(loop_p);
         assert_eq!(want.trim(), "+0006000000");
         assert_eq!(want, run_with(loop_p, &opts));
+    } else {
+        skipped("cobc", "running tests/optimization/native.cobpp and native-loop.cobpp");
     }
 }
 
 #[test]
 fn leaf_inlining_preserves_early_returns_fallthrough_and_ranges() {
+    let cobc = need("cobc");
     let p = Path::new("tests/optimization/leaves.cobpp");
     let mut opts = options(p);
     let original = cobolpp::translate_file(p, &opts).unwrap();
@@ -279,7 +340,9 @@ fn leaf_inlining_preserves_early_returns_fallthrough_and_ranges() {
     assert!(optimized.contains("PERFORM NESTED-EXIT"), "{}", optimized);
     assert!(optimized.contains("PERFORM MULTI-SENTENCE"), "{}", optimized);
     assert!(optimized.contains("PERFORM RANGE-A THRU RANGE-B"), "{}", optimized);
-    if have_cobc() {
+    if cobc {
         assert_eq!(run(p), run_with(p, &opts));
+    } else {
+        skipped("cobc", "running tests/optimization/leaves.cobpp");
     }
 }
