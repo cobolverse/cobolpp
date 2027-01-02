@@ -436,6 +436,23 @@ A strict program checks, at the statement where it happens and with return code 
 Items without a VALUE start as zeros or spaces. Statements whose result depends on the order the
 compiler works in, such as `ADD A TO A B`, are refused. `cobolpp --strict` treats any program as strict.
 
+Decimals go missing quietly too: `COMPUTE B = A / 3` with B `PIC 9(5)V99` keeps 33.33, and `MOVE B TO W` with
+W `PIC 9(5)` keeps 33. A strict program refuses, in translation, arithmetic or a numeric MOVE whose value can
+have more decimals than its target keeps, as the PICTUREs say, until it says what happens to them:
+
+```cobol
+           COMPUTE B ROUNDED = A / 3
+           COMPUTE PAGES ROUNDED MODE IS AWAY-FROM-ZERO = LINES / 60
+           COMPUTE W ROUNDED MODE IS TRUNCATION = B
+```
+
+`ROUNDED MODE IS TRUNCATION` is what COBOL does without ROUNDED, and the way to write a MOVE that drops
+decimals. Every mode GnuCOBOL has is accepted. `DIVIDE ... REMAINDER` needs no ROUNDED, as the remainder keeps
+what the quotient drops; the remainder then needs room for it. PERFORM VARYING's FROM and BY have to fit the
+item. A division by anything but a whole literal made of 2s and 5s, and most functions, can give any number of
+decimals. `cobolpp verify` models ROUNDED (half away from zero) and TRUNCATION; a target of the other modes
+is taken to hold any value that fits it.
+
 Contracts say what the program is meant to do. They are checked at run time in every program that has them:
 
 ```cobol

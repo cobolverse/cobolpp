@@ -1,4 +1,4 @@
-      *> Rounding goes away from zero; without ROUNDED digits are cut.
+      *> Rounding goes away from zero; ROUNDED MODE IS TRUNCATION cuts the digits off.
        IDENTIFICATION DIVISION.
        PROGRAM-ID. ROUNDING IS STRICT.
        DATA DIVISION.
@@ -12,6 +12,6 @@
            MOVE -7 TO A
            MULTIPLY A BY 0.5 GIVING B ROUNDED
            ASSERT B = -4
-           COMPUTE B = A / 2
+           COMPUTE B ROUNDED MODE IS TRUNCATION = A / 2
            ASSERT B = -3
            STOP RUN.

@@ -1,6 +1,6 @@
 [package]
 name = "cobolpp"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "COBOL++: goroutines, channels, select, tagged unions, MATCH, f-strings and strict programs with contracts a solver proves, translated to plain COBOL that GnuCOBOL compiles"
 license = "MIT"

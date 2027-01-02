@@ -7,11 +7,14 @@
        WORKING-STORAGE SECTION.
        01 TOTAL        PIC 9(7)V99 VALUE 0.
        01 NET          PIC 9(5)V99.
+       01 HALF         PIC 9(5)V99.
 
        PROCEDURE DIVISION.
            PERFORM DISCOUNTED USING 200.00 15 RETURNING NET
            ADD NET TO TOTAL
-           PERFORM DISCOUNTED USING (NET / 2) 0 RETURNING NET
+      *>   a half cent, if any, is the customer's: a strict program says so
+           COMPUTE HALF ROUNDED MODE IS TRUNCATION = NET / 2
+           PERFORM DISCOUNTED USING HALF 0 RETURNING NET
            ADD NET TO TOTAL
            DISPLAY F"{NET}, {TOTAL} in all"
            PERFORM LARGER USING NET TOTAL RETURNING TOTAL
@@ -29,7 +32,7 @@
            REQUIRES PERCENT <= 100
            ENSURES NET <= PRICE
            ENSURES PERCENT > 0 OR NET = PRICE.
-           COMPUTE OFF = PRICE * PERCENT / 100
+           COMPUTE OFF ROUNDED = PRICE * PERCENT / 100
            SUBTRACT OFF FROM PRICE GIVING NET.
        END ROUTINE DISCOUNTED.
 

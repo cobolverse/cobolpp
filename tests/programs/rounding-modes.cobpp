@@ -1,0 +1,54 @@
+      *> Every rounding mode GnuCOBOL has, on halves, near halves and
+      *> an exact value, both signs. A strict program takes them all.
+      *> GnuCOBOL's PROHIBITED goes by the decimals, not the value: it
+      *> raises SIZE ERROR for 1.120 too.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. MODES IS STRICT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 VALS.
+          05 V PIC S9V999 OCCURS 8.
+       01 I PIC 9.
+       01 W PIC -9.999.
+       01 R PIC S9V99.
+       01 E1 PIC -9.99.
+       01 E2 PIC -9.99.
+       01 E3 PIC -9.99.
+       01 E4 PIC -9.99.
+       01 E5 PIC -9.99.
+       01 E6 PIC -9.99.
+       01 E7 PIC -9.99.
+       01 E8 PIC -9.99.
+       01 EXACT PIC X(7).
+       PROCEDURE DIVISION.
+           MOVE 1.125 TO V (1)
+           MOVE 1.135 TO V (2)
+           MOVE 1.126 TO V (3)
+           MOVE 1.124 TO V (4)
+           MOVE 1.120 TO V (5)
+           MOVE -1.125 TO V (6)
+           MOVE -1.135 TO V (7)
+           MOVE -1.124 TO V (8)
+           DISPLAY "value: ROUNDED, AWAY-FROM-ZERO, "
+               "NEAREST-AWAY-FROM-ZERO, NEAREST-EVEN, "
+               "NEAREST-TOWARD-ZERO, TOWARD-GREATER, TOWARD-LESSER, "
+               "TRUNCATION; PROHIBITED"
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 8
+               MOVE V (I) TO W
+               COMPUTE E1 ROUNDED = V (I)
+               COMPUTE E2 ROUNDED MODE IS AWAY-FROM-ZERO = V (I)
+               COMPUTE E3 ROUNDED MODE IS NEAREST-AWAY-FROM-ZERO
+                   = V (I)
+               COMPUTE E4 ROUNDED MODE IS NEAREST-EVEN = V (I)
+               COMPUTE E5 ROUNDED MODE IS NEAREST-TOWARD-ZERO = V (I)
+               COMPUTE E6 ROUNDED MODE IS TOWARD-GREATER = V (I)
+               COMPUTE E7 ROUNDED MODE IS TOWARD-LESSER = V (I)
+               COMPUTE E8 ROUNDED MODE IS TRUNCATION = V (I)
+               COMPUTE R ROUNDED MODE IS PROHIBITED = V (I)
+                   ON SIZE ERROR MOVE "inexact" TO EXACT
+                   NOT ON SIZE ERROR MOVE "exact" TO EXACT
+               END-COMPUTE
+               DISPLAY W ": " E1 " " E2 " " E3 " " E4 " " E5 " " E6
+                   " " E7 " " E8 "; " EXACT
+           END-PERFORM
+           STOP RUN.

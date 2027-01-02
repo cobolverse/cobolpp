@@ -1,0 +1,10 @@
+COMPUTE: the result can have any number of decimals, and B PIC 9(5)V99 keeps 2 decimals; write B ROUNDED, or B ROUNDED MODE IS TRUNCATION to cut them off as COBOL does
+MOVE B TO W: B can have 2 decimals, and W PIC 9(5) keeps no decimals; write COMPUTE W ROUNDED = B, or COMPUTE W ROUNDED MODE IS TRUNCATION = B to cut them off as MOVE does
+MOVE 12.5 TO W: 12.5 has 1 decimal, and W PIC 9(5) keeps no decimals; write COMPUTE W ROUNDED = 12.5, or COMPUTE W ROUNDED MODE IS TRUNCATION = 12.5 to cut them off as MOVE does
+MOVE 12.5 TO E: 12.5 has 1 decimal, and E PIC ZZZZ9 keeps no decimals; write COMPUTE E ROUNDED = 12.5, or COMPUTE E ROUNDED MODE IS TRUNCATION = 12.5 to cut them off as MOVE does
+ADD: the result can have 2 decimals, and W PIC 9(5) keeps no decimals; write W ROUNDED, or W ROUNDED MODE IS TRUNCATION to cut them off as COBOL does
+MULTIPLY: the result can have 2 decimals, and A PIC 9(5) keeps no decimals; write A ROUNDED, or A ROUNDED MODE IS TRUNCATION to cut them off as COBOL does
+COMPUTE: the result can have any number of decimals, and W PIC 9(5) keeps no decimals; write W ROUNDED, or W ROUNDED MODE IS TRUNCATION to cut them off as COBOL does
+DIVIDE ... REMAINDER R: the remainder can have 2 decimals, and R PIC 9(3) keeps no decimals; give R more decimals
+PERFORM VARYING W FROM 0.5: that can have 1 decimal, and W PIC 9(5) keeps no decimals; give W more decimals
+PERFORM VARYING S BY 0.25: that can have 2 decimals, and S PIC 9V9 keeps 1 decimal; give S more decimals

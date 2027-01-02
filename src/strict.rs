@@ -236,6 +236,218 @@ fn is_self(s: &Subscript) -> bool {
     matches!(s, Subscript::Expr { expr: Expr::Operand { operand: Operand::Ident { ident } } } if ident.name == "CPP-SELF")
 }
 
+/// Decimals in a numeric literal that count: `1.50` has one.
+fn lit_decimals(value: &str) -> u32 {
+    value.split_once('.').map(|(_, d)| d.trim_end_matches('0').len() as u32).unwrap_or(0)
+}
+
+/// Functions whose value is always a whole number.
+const WHOLE_FUNCTIONS: &[&str] = &[
+    "BYTE-LENGTH", "DATE-OF-INTEGER", "DATE-TO-YYYYMMDD", "DAY-OF-INTEGER", "DAY-TO-YYYYDDD", "FACTORIAL", "INTEGER",
+    "INTEGER-OF-DATE", "INTEGER-OF-DAY", "INTEGER-PART", "LENGTH", "ORD", "ORD-MAX", "ORD-MIN", "SIGN",
+    "STORED-CHAR-LENGTH", "TEST-DATE-YYYYMMDD", "TEST-DAY-YYYYDDD", "TEST-NUMVAL", "YEAR-TO-YYYY",
+];
+
+/// `n` decimals, or any number of them.
+fn say_decimals(n: Option<u32>) -> String {
+    match n {
+        None => "any number of decimals".into(),
+        Some(0) => "no decimals".into(),
+        Some(1) => "1 decimal".into(),
+        Some(n) => format!("{} decimals", n),
+    }
+}
+
+impl<'a> Ins<'a> {
+    /// How many decimals a value can have, from PICTUREs and literals alone. None: any number.
+    fn decimals(&self, e: &Expr) -> Option<u32> {
+        match e {
+            Expr::Operand { operand } => self.op_decimals(operand),
+            Expr::Neg { expr } | Expr::Plus { expr } => self.decimals(expr),
+            Expr::Binary { op, left, right } => {
+                let l = self.decimals(left)?;
+                match op {
+                    BinOp::Add | BinOp::Sub => Some(l.max(self.decimals(right)?)),
+                    BinOp::Mul => Some(l + self.decimals(right)?),
+                    BinOp::Div => {
+                        // a whole divisor made of 2s and 5s ends; any other may not
+                        let mut d = const_int(right)?.unsigned_abs();
+                        let (mut twos, mut fives) = (0, 0);
+                        while d > 0 && d % 2 == 0 {
+                            d /= 2;
+                            twos += 1;
+                        }
+                        while d > 0 && d % 5 == 0 {
+                            d /= 5;
+                            fives += 1;
+                        }
+                        (d == 1).then(|| l + twos.max(fives))
+                    }
+                    BinOp::Pow => {
+                        let k = u32::try_from(const_int(right)?).ok()?;
+                        l.checked_mul(k)
+                    }
+                }
+            }
+        }
+    }
+
+    fn op_decimals(&self, o: &Operand) -> Option<u32> {
+        match o {
+            Operand::Ident { ident } => match self.m.find(ident).map(|i| &self.m.items[i].ty) {
+                Some(Ty::Num(n)) => Some(n.scale),
+                Some(Ty::Edited { scale, .. }) => Some(*scale),
+                Some(Ty::Other) => None,
+                Some(_) => Some(0),
+                None => match self.m.constants.get(&ident.name) {
+                    Some(e) => self.decimals(e),
+                    None => Some(0),
+                },
+            },
+            Operand::Literal { lit } if lit.kind == LitKind::Numeric => Some(lit_decimals(&lit.value)),
+            Operand::Literal { lit } if lit.kind == LitKind::Float => None,
+            Operand::Literal { .. } | Operand::Figurative { .. } | Operand::LengthOf { .. } => Some(0),
+            Operand::Function { call } => {
+                let name = call.name.as_str();
+                if WHOLE_FUNCTIONS.contains(&name) {
+                    return Some(0);
+                }
+                let args = || call.args.iter().map(|a| self.decimals(a)).try_fold(0, |m, d| d.map(|d| m.max(d)));
+                match name {
+                    "ABS" | "MAX" | "MIN" | "MIDRANGE" | "RANGE" | "SUM" | "FRACTION-PART" | "MOD" => args(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The decimals a numeric target keeps, if it is one that the program named.
+    fn kept_decimals(&self, id: &Ident) -> Option<(usize, u32)> {
+        if id.name.contains("CPP-") || id.refmod.is_some() {
+            return None;
+        }
+        let t = self.m.find(id)?;
+        match &self.m.items[t].ty {
+            Ty::Num(n) if !n.index => Some((t, n.scale)),
+            Ty::Edited { scale, .. } => Some((t, *scale)),
+            _ => None,
+        }
+    }
+
+    /// A strict program says what happens to the decimals its targets can't keep.
+    fn lost_decimals(&mut self, st: &Statement) {
+        if !self.strict {
+            return;
+        }
+        let pos = st.pos;
+        let verb = match &st.stmt {
+            Stmt::Add { .. } => "ADD",
+            Stmt::Subtract { .. } => "SUBTRACT",
+            Stmt::Multiply { .. } => "MULTIPLY",
+            Stmt::Divide { .. } => "DIVIDE",
+            _ => "COMPUTE",
+        };
+        if let Some(a) = arith(&st.stmt) {
+            if let Some((r, n, d)) = &a.remainder {
+                // the remainder keeps what the quotient drops
+                let Some((i, keep)) = self.kept_decimals(r) else { return };
+                let q = a.sets.first().and_then(|(t, _)| self.kept_decimals(&t.ident)).map(|(_, k)| k);
+                let need = match (self.decimals(n), q, self.decimals(d)) {
+                    (Some(n), Some(q), Some(d)) => Some(n.max(q + d)),
+                    _ => None,
+                };
+                if need.map(|n| n > keep).unwrap_or(true) {
+                    self.err(
+                        pos,
+                        format!(
+                            "DIVIDE ... REMAINDER {0}: the remainder can have {1}, and {2} keeps {3}; give {0} more decimals",
+                            r.name,
+                            say_decimals(need),
+                            self.m.show(i),
+                            say_decimals(Some(keep))
+                        ),
+                    );
+                }
+                return;
+            }
+            for (t, e) in &a.sets {
+                if t.rounded.is_some() {
+                    continue;
+                }
+                let Some((i, keep)) = self.kept_decimals(&t.ident) else { continue };
+                let has = self.decimals(e);
+                if has.map(|h| h > keep).unwrap_or(true) {
+                    let name = printer::ident(&t.ident);
+                    self.err(
+                        pos,
+                        format!(
+                            "{}: the result can have {}, and {} keeps {}; write {} ROUNDED, or {} ROUNDED MODE IS TRUNCATION to cut them off as COBOL does",
+                            verb,
+                            say_decimals(has),
+                            self.m.show(i),
+                            say_decimals(Some(keep)),
+                            name,
+                            name
+                        ),
+                    );
+                }
+            }
+            return;
+        }
+        if let Stmt::Move { from, to, corresponding: false } = &st.stmt {
+            if !self.m.is_number(from) {
+                return;
+            }
+            let has = self.op_decimals(from);
+            for t in to {
+                let Some((i, keep)) = self.kept_decimals(t) else { continue };
+                if has.map(|h| h > keep).unwrap_or(true) {
+                    let (f, name) = (printer::operand(from), printer::ident(t));
+                    let can = if matches!(from, Operand::Literal { .. }) { "has" } else { "can have" };
+                    self.err(
+                        pos,
+                        format!(
+                            "MOVE {f} TO {name}: {f} {can} {}, and {} keeps {}; write COMPUTE {name} ROUNDED = {f}, or COMPUTE {name} ROUNDED MODE IS TRUNCATION = {f} to cut them off as MOVE does",
+                            say_decimals(has),
+                            self.m.show(i),
+                            say_decimals(Some(keep)),
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    /// PERFORM VARYING: FROM and BY have to fit the item's decimals.
+    fn lost_steps(&mut self, pos: Pos, clauses: &[VaryingClause]) {
+        if !self.strict {
+            return;
+        }
+        for c in clauses {
+            let Some((i, keep)) = self.kept_decimals(&c.var) else { continue };
+            for (word, e) in [("FROM", &c.from), ("BY", &c.by)] {
+                let has = self.decimals(e);
+                if has.map(|h| h > keep).unwrap_or(true) {
+                    self.err(
+                        pos,
+                        format!(
+                            "PERFORM VARYING {} {} {}: that can have {}, and {} keeps {}; give {} more decimals",
+                            c.var.name,
+                            word,
+                            printer::expr(e),
+                            say_decimals(has),
+                            self.m.show(i),
+                            say_decimals(Some(keep)),
+                            c.var.name
+                        ),
+                    );
+                }
+            }
+        }
+    }
+}
+
 impl<'a> Ins<'a> {
     fn err(&mut self, pos: Pos, m: impl Into<String>) {
         self.out.errors.push((pos, m.into()));
@@ -854,6 +1066,7 @@ impl<'a> Ins<'a> {
                 }
                 _ => {}
             }
+            self.lost_decimals(&st);
             let needs = if self.implicit { self.needs(&st) } else { vec![] };
             let pre = self.place(pos, needs);
             v.extend(pre);
@@ -939,6 +1152,7 @@ impl<'a> Ins<'a> {
             let (test_after, until) = match kind {
                 PerformKind::Until { test_after, cond } => (*test_after, Some(cond.clone())),
                 PerformKind::Varying { test_after, clauses } => {
+                    self.lost_steps(pos, clauses);
                     let mut needs = vec![];
                     for c in clauses.iter() {
                         self.target(&c.var, &mut needs);

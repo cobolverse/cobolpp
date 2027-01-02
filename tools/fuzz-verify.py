@@ -146,6 +146,35 @@ class Gen:
     def target(self):
         return self.sub(self.r.choice(self.tables)) if self.r.random() < .2 else self.r.choice(self.vars).name
 
+    def scale(self, x):
+        """The decimals a name or a literal can have; a strict program refuses to lose them quietly."""
+        x = str(x).strip()
+        if re.fullmatch(r"[-+]?[0-9]*\.?[0-9]*", x):
+            return len(x.partition(".")[2].rstrip("0"))
+        if x == "E":
+            return 1
+        base = x.split(" (")[0].split(" IN ")[0]
+        return next((v.scale for v in self.vars if v.name == base), 0)
+
+    def rounding(self, plain=.1):
+        """What happens to the decimals a target can't keep: most often what COBOL does anyway."""
+        r = self.r
+        x = r.random()
+        if x < plain:
+            return ""
+        if x < .55:
+            return " ROUNDED MODE IS TRUNCATION"
+        if x < .85:
+            return " ROUNDED"
+        return " ROUNDED MODE IS " + r.choice(["NEAREST-AWAY-FROM-ZERO", "NEAREST-EVEN", "NEAREST-TOWARD-ZERO",
+                                               "AWAY-FROM-ZERO", "TOWARD-GREATER", "TOWARD-LESSER"])
+
+    def move(self, src, dst):
+        """MOVE, or a COMPUTE that says what happens to the decimals that don't fit."""
+        if self.scale(src) > self.scale(dst):
+            return f"COMPUTE {dst}{self.rounding(0)} = {src}"
+        return f"MOVE {src} TO {dst}"
+
     def expr(self, d=0):
         r = self.r
         x = r.random()
@@ -220,6 +249,7 @@ class Gen:
             t = r.choice(self.text)
             u = r.choice(self.text)
             k = r.randint(1, 3)
+            a = self.num()
             return r.choice([
                 [f"MOVE {self.lit(small=True)} TO {r.choice(self.extra)}"],
                 [f"SET RX1 TO {r.randint(1, 3)}"],
@@ -234,7 +264,7 @@ class Gen:
                 + ["    WHEN ANY ALSO " + self.cond(2)] + self.ind(self.ind(self.block(1))) + ["END-EVALUATE"],
                 [f"MOVE {t.name} (1:1) TO {u.name}"], [f"INITIALIZE M"], ["MOVE G TO TAB0"],
                 [f"MOVE ROW ({k}) TO ROW ({r.randint(1, 3)})"],
-                [f"COMPUTE N0 = FUNCTION {r.choice(['MAX', 'MIN', 'MOD'])}({self.num()} {r.randint(1, 9)})", "    ON SIZE ERROR", "        CONTINUE", "END-COMPUTE"],
+                [f"COMPUTE N0{self.rounding(0) if self.scale(a) > self.scale('N0') else ''} = FUNCTION {r.choice(['MAX', 'MIN', 'MOD'])}({a} {r.randint(1, 9)})", "    ON SIZE ERROR", "        CONTINUE", "END-COMPUTE"],
             ])
         if x < .24:
             if r.random() < self.care:
@@ -244,14 +274,14 @@ class Gen:
                 if a.scale > b.scale:
                     return [f"MOVE {self.lit(small=True)} TO {self.target()}"]
                 return [f"IF {guard}", "    " + move, "END-IF"]
-            return [f"MOVE {self.lit(small=True) if r.random() < .5 else self.num()} TO {self.target()}"]
+            return [self.move(self.lit(small=True) if r.random() < .5 else self.num(), self.target())]
         if x < .29:
             t = r.choice(self.text)
             if self.names and r.random() < .4:
                 return [f"SET {r.choice(self.names)[0]} TO TRUE"]
             return [r.choice([
                 f'MOVE "{self.word(t.digits)}" TO {t.name}', f"MOVE {r.choice(self.text).name} TO {t.name}",
-                f"MOVE SPACES TO {t.name}", f'MOVE "{self.word(1)}" TO {t.name} (1:1)', f"MOVE {self.num()} TO E",
+                f"MOVE SPACES TO {t.name}", f'MOVE "{self.word(1)}" TO {t.name} (1:1)', self.move(self.num(), "E"),
                 f"INITIALIZE {r.choice(['G', 'TAB0', t.name, r.choice(self.vars).name])}", "MOVE ZERO TO GA GB",
                 f'INSPECT {t.name} REPLACING ALL "A" BY "B"', "MOVE G TO G", "MOVE GA TO N0"])]
         if x < .52:
@@ -259,14 +289,21 @@ class Gen:
             tail = []
             verb = r.choice(["ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "COMPUTE", "COMPUTE", "COMPUTE"])
             t, a, b = self.target(), self.num(), r.choice([self.num(), self.lit(small=True)])
-            rd = " ROUNDED" if r.random() < (.6 if self.focus else .3) else ""
-            two = f" {self.target()}" if r.random() < .15 else ""
+            rd = self.rounding(0)
+            two = self.target() if r.random() < .15 else ""
+            # without ROUNDED where nothing can be lost; elsewhere a strict program refuses it
+            fits = [self.scale(x) for x in (t, two) if x]
+            if verb in ("ADD", "SUBTRACT") and max(self.scale(a), self.scale(b)) <= min(fits) and r.random() < .5:
+                rd = ""
+            two = f" {two}{rd}" if two else ""
             s = {
                 "ADD": [f"ADD {b} TO {t}{rd}{two}", f"ADD {a} {b} GIVING {t}{rd}{two}"],
                 "SUBTRACT": [f"SUBTRACT {b} FROM {t}{rd}{two}", f"SUBTRACT {b} FROM {a} GIVING {t}{rd}"],
                 "MULTIPLY": [f"MULTIPLY {b} BY {t}{rd}", f"MULTIPLY {b} BY {a} GIVING {t}{rd}"],
                 "DIVIDE": [f"DIVIDE {b} INTO {t}{rd}", f"DIVIDE {a} BY {b} GIVING {t}{rd}",
-                           f"DIVIDE {a} BY {r.randint(2, 9)} GIVING N1 REMAINDER N2"],
+                           # the remainder keeps what the quotient drops, so it needs their decimals
+                           f"DIVIDE {a} BY {r.randint(2, 9)} GIVING N1 REMAINDER N2" if max(self.scale(a), self.scale("N1")) <= self.scale("N2")
+                           else f"DIVIDE {a} BY {r.randint(2, 9)} GIVING N1{self.rounding(0)}"],
                 "COMPUTE": [f"COMPUTE {t}{rd} = {a} {r.choice(['/ 3', '/ 7', '/ 0.4', '* 0.5', '* 0.37', '/ ' + self.num()])}",
                             f"COMPUTE {t}{rd} = {self.expr()}"],
             }
@@ -348,12 +385,17 @@ class Gen:
             if v.kind == "text":
                 args.append(f'"{self.word(v.digits)}"' if r.random() < .5 else r.choice(self.text).name)
             else:
-                args.append(r.choice([self.lit(v), self.lit(v), f"({self.lit(small=True)} + {self.lit(small=True)})", self.num()]))
+                a = self.num()
+                a = a if self.scale(a) <= v.scale else self.lit(v)
+                args.append(r.choice([self.lit(v), self.lit(v), f"({self.lit(small=True)} + {self.lit(small=True)})", a]))
         if gives.kind == "text":
             back = r.choice(self.text).name
         else:
             big = [v for v in self.vars if v.digits - v.scale >= gives.digits - gives.scale and v.scale >= gives.scale and v.signed >= gives.signed]
-            back = r.choice(big).name if big and r.random() < .8 else self.target()
+            t = self.target()
+            if self.scale(t) < gives.scale:
+                t = "SHOW"  # a RETURNING item has no ROUNDED
+            back = r.choice(big).name if big and r.random() < .8 else t
             self.last = back if "(" not in back else self.last
         out = f"PERFORM {name} USING {' '.join(args)} RETURNING {back}"
         if name not in self.raising:
@@ -418,7 +460,7 @@ class Gen:
                 b.append(f"REQUIRES {n.name} < {10 ** (n.digits - n.scale) // 2}")
             b.append(f"ENSURES {self.cond(2)}" if r.random() < .4 else f"ENSURES {n.name} = OLD {n.name}")
         if r.random() < .4:
-            b += ["CHANGES GLOB", f"MOVE {r.choice([self.lit(small=True), n.name if not n.signed and n.digits - n.scale <= 4 else '7'])} TO GLOB"]
+            b += ["CHANGES GLOB", f"MOVE {r.choice([self.lit(small=True), n.name if not n.signed and not n.scale and n.digits <= 4 else '7'])} TO GLOB"]
         # its data is new at every PERFORM, whatever the last one left there
         again = r.random() < .5
         if again:
@@ -433,7 +475,8 @@ class Gen:
         if r.random() < .3:
             b += [f"IF {self.cond(2)} GOBACK END-IF"] + self.block(1)
         if gives.kind != "text" and r.random() < (.8 if again else .5):
-            b += [f"COMPUTE {gives.name} = {'TC' if again else n.name + ' + 1'}", "    ON SIZE ERROR", f"        MOVE 0 TO {gives.name}", "END-COMPUTE"]
+            rd = self.rounding(0) if not again and n.scale > gives.scale else ""
+            b += [f"COMPUTE {gives.name}{rd} = {'TC' if again else n.name + ' + 1'}", "    ON SIZE ERROR", f"        MOVE 0 TO {gives.name}", "END-COMPUTE"]
         if r.random() < .4:
             b += ["PERFORM P0", ".", ("A", "P0.")] + self.block(2)
         using = " ".join(v.name for v in takes)

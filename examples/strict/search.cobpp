@@ -36,7 +36,8 @@
            PERFORM UNTIL LOW >= HIGH OR FOUND-AT > 0
                INVARIANT LOW >= 1 AND HIGH <= 501
                DECREASES HIGH - LOW
-               COMPUTE MIDDLE = (LOW + HIGH) / 2
+               COMPUTE MIDDLE ROUNDED MODE IS TRUNCATION
+                   = (LOW + HIGH) / 2
                EVALUATE TRUE
                    WHEN PRICE (MIDDLE) = WANTED
                        MOVE MIDDLE TO FOUND-AT

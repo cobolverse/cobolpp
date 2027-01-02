@@ -18,4 +18,4 @@
            ENSURES A <= OLD A
            ENSURES 2 * A = OLD A
            CHANGES A.
-           DIVIDE 2 INTO A.
+           DIVIDE 2 INTO A ROUNDED MODE IS TRUNCATION.
