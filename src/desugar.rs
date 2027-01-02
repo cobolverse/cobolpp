@@ -2721,7 +2721,7 @@ fn defer_extent(t: &[Token], i: usize) -> (usize, usize, usize, bool) {
         e += 1;
     }
     let mut e = from + 1;
-    while e < t.len() && t[e].kind != TokKind::Period && !is_verb(&t[e]) {
+    while e < t.len() && t[e].kind != TokKind::Period && !is_verb(&t[e]) && !CLAIMS.contains(&t[e].up.as_str()) {
         e += 1;
     }
     let e = e.min(t.len()).max(from.min(t.len()));
@@ -2855,7 +2855,7 @@ fn defers(
                 problem = Some(format!("DEFER can't go in paragraph {}: GO TO or PERFORM can run it again; put the DEFER before that header", n));
             } else if loops.iter().any(|l| *l) {
                 problem = Some("DEFER can't go inside a loop: each DEFER has one flag, so it is reached once at most".to_string());
-            } else if s.is_empty() || !is_verb(&s[0]) {
+            } else if s.is_empty() || !(is_verb(&s[0]) || ["ASSERT", "INVARIANT"].contains(&s[0].up.as_str())) {
                 problem = Some("DEFER needs a statement: DEFER CLOSE CUSTOMER-FILE".to_string());
             } else if !block
                 && (["IF", "EVALUATE", "SEARCH", "MATCH", "SELECT"].contains(&s[0].up.as_str())
