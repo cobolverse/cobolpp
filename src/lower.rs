@@ -37,6 +37,10 @@ pub struct Opts {
     pub max_routines: u32,
     /// Nested PERFORMs of blocking paragraphs, per task.
     pub stack_depth: u32,
+    /// Optimize signed scalar native integer self-updates.
+    pub native_arithmetic: bool,
+    /// Inline small, non-blocking leaf paragraph calls.
+    pub inline_leaves: bool,
 }
 
 impl Default for Opts {
@@ -46,6 +50,8 @@ impl Default for Opts {
             proved: HashSet::new(),
             max_routines: 64,
             stack_depth: 32,
+            native_arithmetic: false,
+            inline_leaves: false,
         }
     }
 }
@@ -498,6 +504,15 @@ pub fn lower(prog: &mut Program, d: &Desugared, opts: &Opts, files: &[String]) -
         };
     }
     strict::weave(prog, &m, &ins, &opts.proved, files);
+    // The optimization pass is for plain COBOL, outside the strict verifier
+    // and coroutine scheduler. Do not rewrite synthesized markers/routine state.
+    if (opts.native_arithmetic || opts.inline_leaves)
+        && !d.concurrent && !d.strict && !opts.strict && !d.errors
+        && d.claims.is_empty() && d.performed.is_empty() && d.fstrings.is_empty()
+        && d.unions.is_empty() && d.interfaces.is_empty() && d.iface_calls.is_empty()
+    {
+        crate::optimize::run(prog, &m, opts.native_arithmetic, opts.inline_leaves);
+    }
     let mut g = Global::new(d);
     g.opts = opts.clone();
     interfaces(prog, &mut g);
