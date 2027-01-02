@@ -57,7 +57,7 @@ Sizes: **S** is one sitting, **M** a few, **L** needs a short design in the pull
 |---|---|---|---|---|
 | | **First: keep today's promises** | | | |
 | 1 | Each task has its own error | S | | done |
-| 2 | `SELECT FAIR` | S | | open |
+| 2 | `SELECT FAIR` | S | | done |
 | 3 | A strict program can't lose cents | M | | open |
 | 4 | Tests that can't pass by skipping, and an `AGENTS.md` | S | | open |
 | 5 | Source maps and `check --json` | M | | open |

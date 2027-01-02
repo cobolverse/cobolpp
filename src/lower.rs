@@ -1195,6 +1195,10 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
         ws.push("      10 CPP-T-ESTATUS PIC XX VALUE SPACES.".into());
         ws.push("      10 CPP-T-ETEXT PIC X(80) VALUE SPACES.".into());
     }
+    // SELECT FAIR n: the case this task took last time (0: none yet)
+    for k in 1..=g.d.fair {
+        ws.push(format!("      10 CPP-T-FAIR-{} PIC 9(4) COMP-5 VALUE 0.", k));
+    }
     for c in &g.d.channels {
         let p = format!("CPP-CH-{}", c.name);
         ws.push(format!("01 {}.", p));
@@ -1323,6 +1327,10 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
         l(&mut s, "MOVE 0 TO CPP-T-FAILED (CPP-NEW)");
         l(&mut s, "MOVE SPACES TO CPP-T-ESTATUS (CPP-NEW)");
         l(&mut s, "MOVE SPACES TO CPP-T-ETEXT (CPP-NEW)");
+    }
+    for k in 1..=g.d.fair {
+        // a slot used before starts each SELECT FAIR at its first case
+        l(&mut s, &format!("MOVE 0 TO CPP-T-FAIR-{} (CPP-NEW)", k));
     }
     l(&mut s, "ADD 1 TO CPP-EPOCH.");
     s
@@ -2153,6 +2161,36 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
         self.line("END-IF");
     }
 
+    /// One SELECT case: take it if it can go now.
+    fn probe(recv: bool, ch: &Channel, arg: Option<&str>, label: &str, dereg: &[String]) -> Vec<String> {
+        let p = format!("CPP-CH-{}", ch.name);
+        let mut v = vec![];
+        if recv {
+            v.push(format!("IF {}-N > 0", p));
+            v.extend(dereg.iter().cloned());
+            v.extend(Self::pop_lines(ch, arg).into_iter().map(|l| format!("    {}", l)));
+            v.push(format!("    GO TO {}", label));
+            v.push("END-IF".into());
+            v.push(format!("IF {}-CLOSED = 1", p));
+            v.extend(dereg.iter().cloned());
+            if let Some(x) = arg {
+                v.push(format!("    INITIALIZE {}", x));
+            }
+            v.push(format!("    GO TO {}", label));
+            v.push("END-IF".into());
+        } else {
+            v.push(format!("IF {}-CLOSED = 1", p));
+            v.extend(panic_lines("send on closed channel").into_iter().map(|l| format!("    {}", l)));
+            v.push("END-IF".into());
+            v.push(format!("IF {}", Self::send_ready(ch)));
+            v.extend(dereg.iter().cloned());
+            v.extend(Self::push_lines(ch, arg.unwrap_or("")).into_iter().map(|l| format!("    {}", l)));
+            v.push(format!("    GO TO {}", label));
+            v.push("END-IF".into());
+        }
+        v
+    }
+
     fn block_at(&mut self, l: &str) {
         let pc = self.pc(l);
         self.line(format!("MOVE {} TO CPP-T-PC (CPP-SELF)", pc));
@@ -2272,6 +2310,8 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             body: Vec<Statement>,
         }
         let mut cases = vec![];
+        // SELECT FAIR: where this task took a case last time, 0 before the first
+        let mut fair: Option<String> = None;
         for w in whens {
             let Some(first) = w.body.first() else {
                 continue;
@@ -2280,6 +2320,10 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 self.g.err(pos, "internal: SELECT case without its marker");
                 continue;
             };
+            if k == "FAIR" {
+                fair = Some(format!("CPP-T-FAIR-{} (CPP-SELF)", a));
+                continue;
+            }
             let Some(ch) = self.chan(&a, pos) else {
                 continue;
             };
@@ -2301,46 +2345,31 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
             .collect();
         for (lab, registered) in [(first.clone(), false), (resume.clone(), true)] {
             self.start(&lab);
-            for cs in &cases {
-                let p = format!("CPP-CH-{}", cs.ch.name);
-                let dereg: Vec<String> = if registered {
-                    recv_chans
-                        .iter()
-                        .map(|r| format!("    SUBTRACT 1 FROM {}-WAIT", r))
-                        .collect()
-                } else {
-                    vec![]
-                };
-                if cs.recv {
-                    self.line(format!("IF {}-N > 0", p));
-                    for l in &dereg {
-                        self.line(l.clone());
+            let dereg: Vec<String> = if registered {
+                recv_chans
+                    .iter()
+                    .map(|r| format!("    SUBTRACT 1 FROM {}-WAIT", r))
+                    .collect()
+            } else {
+                vec![]
+            };
+            // Source order looks at every case once. SELECT FAIR looks at the
+            // cases after the one it took last, then from the first up to it.
+            let passes: Vec<(usize, Option<String>)> = match &fair {
+                None => vec![(0, None)],
+                Some(at) => vec![(0, Some(format!("{} <", at))), (1, Some(format!("{} >=", at)))],
+            };
+            for (_, guard) in &passes {
+                for (i, cs) in cases.iter().enumerate() {
+                    let lines = Self::probe(cs.recv, &cs.ch, cs.arg.as_deref(), &cs.label, &dereg);
+                    match guard {
+                        None => lines.into_iter().for_each(|l| self.line(l)),
+                        Some(g) => {
+                            self.line(format!("IF {} {}", g, i + 1));
+                            lines.into_iter().for_each(|l| self.line(format!("    {}", l)));
+                            self.line("END-IF");
+                        }
                     }
-                    for l in Self::pop_lines(&cs.ch, cs.arg.as_deref()) {
-                        self.line(format!("    {}", l));
-                    }
-                    self.line(format!("    GO TO {}", cs.label));
-                    self.line("END-IF");
-                    self.line(format!("IF {}-CLOSED = 1", p));
-                    for l in &dereg {
-                        self.line(l.clone());
-                    }
-                    if let Some(x) = &cs.arg {
-                        self.line(format!("    INITIALIZE {}", x));
-                    }
-                    self.line(format!("    GO TO {}", cs.label));
-                    self.line("END-IF");
-                } else {
-                    self.closed_panic(&cs.ch);
-                    self.line(format!("IF {}", Self::send_ready(&cs.ch)));
-                    for l in &dereg {
-                        self.line(l.clone());
-                    }
-                    for l in Self::push_lines(&cs.ch, cs.arg.as_deref().unwrap_or("")) {
-                        self.line(format!("    {}", l));
-                    }
-                    self.line(format!("    GO TO {}", cs.label));
-                    self.line("END-IF");
                 }
             }
             if other.is_some() {
@@ -2360,8 +2389,11 @@ impl<'a, 'g, 'p> Sm<'a, 'g, 'p> {
                 self.block_at(&resume);
             }
         }
-        for cs in &cases {
+        for (i, cs) in cases.iter().enumerate() {
             self.start(&cs.label);
+            if let Some(at) = &fair {
+                self.line(format!("MOVE {} TO {}", i + 1, at));
+            }
             self.stmts(&cs.body, c);
             self.goto(&lend);
         }

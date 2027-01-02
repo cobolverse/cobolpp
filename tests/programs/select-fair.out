@@ -1,0 +1,7 @@
+two channels: 500 from A, 500 from B
+three channels, fair: ABCABC
+three channels, source order: AAA
+picker 1: AB
+picker 2: AB
+picker 3: AB
+nothing ready

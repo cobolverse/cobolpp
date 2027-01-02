@@ -29,7 +29,9 @@ are in COBOL++ now. [ROADMAP.md](ROADMAP.md) has the work in order, as tasks.
    one, the next step reads that), and channels are that pipeline inside one program, with the
    overlap and back-pressure a JCL step chain can't give. A cooperative scheduler compiled to plain
    COBOL needs no thread-safe runtime, and since a goroutine only pauses at a channel operation,
-   there are no data races to reason about.
+   there are no data races to reason about. `SELECT` takes ready cases in source order and
+   `SELECT FAIR` takes turns between them, both without Go's random choice, so a batch run repeats
+   exactly.
 2. **Tagged unions and exhaustive MATCH.** REDEFINES plus a record-type field is already the most
    common COBOL data structure (a header, detail and trailer record in one layout), and the classic
    bug is reading the wrong overlay. Naming the tag and making the compiler check that every
