@@ -1186,6 +1186,15 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
         "         15 CPP-T-REND PIC 9(4) COMP-5.".into(),
         format!("      10 CPP-T-TMP PIC S9(9) COMP-5 OCCURS {}.", ntmp),
     ];
+    // RAISE and ON ERROR work on one ERROR-TEXT, ERROR-STATUS and CPP-FAILED.
+    // Each task keeps its own copy here: the scheduler puts the running
+    // task's away before it picks the next one and brings that one's back.
+    let errors = g.d.errors;
+    if errors {
+        ws.push("      10 CPP-T-FAILED PIC 9 VALUE 0.".into());
+        ws.push("      10 CPP-T-ESTATUS PIC XX VALUE SPACES.".into());
+        ws.push("      10 CPP-T-ETEXT PIC X(80) VALUE SPACES.".into());
+    }
     for c in &g.d.channels {
         let p = format!("CPP-CH-{}", c.name);
         ws.push(format!("01 {}.", p));
@@ -1236,6 +1245,11 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
     l(&mut s, "ADD 1 TO CPP-EPOCH");
     l(&mut s, "GO TO CPP-SCHED.");
     s.push_str("CPP-SCHED.\n");
+    if errors {
+        l(&mut s, "MOVE CPP-FAILED TO CPP-T-FAILED (CPP-SELF)");
+        l(&mut s, "MOVE ERROR-STATUS TO CPP-T-ESTATUS (CPP-SELF)");
+        l(&mut s, "MOVE ERROR-TEXT TO CPP-T-ETEXT (CPP-SELF)");
+    }
     l(&mut s, "MOVE 0 TO CPP-FOUND");
     l(&mut s, "MOVE CPP-SELF TO CPP-I");
     l(&mut s, &format!("PERFORM {} TIMES", n));
@@ -1262,6 +1276,11 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
     l(&mut s, "    STOP RUN");
     l(&mut s, "END-IF");
     l(&mut s, "MOVE CPP-FOUND TO CPP-SELF");
+    if errors {
+        l(&mut s, "MOVE CPP-T-FAILED (CPP-SELF) TO CPP-FAILED");
+        l(&mut s, "MOVE CPP-T-ESTATUS (CPP-SELF) TO ERROR-STATUS");
+        l(&mut s, "MOVE CPP-T-ETEXT (CPP-SELF) TO ERROR-TEXT");
+    }
     l(
         &mut s,
         "IF CPP-T-STATUS (CPP-SELF) = 1 ADD 1 TO CPP-EPOCH END-IF.",
@@ -1299,6 +1318,12 @@ fn concurrent(prog: &mut Program, pd: &ProcedureDivision, g: &mut Global) -> Str
     l(&mut s, "END-IF");
     l(&mut s, "MOVE 1 TO CPP-T-STATUS (CPP-NEW)");
     l(&mut s, "MOVE 0 TO CPP-T-SP (CPP-NEW)");
+    if errors {
+        // a slot used before starts with no error
+        l(&mut s, "MOVE 0 TO CPP-T-FAILED (CPP-NEW)");
+        l(&mut s, "MOVE SPACES TO CPP-T-ESTATUS (CPP-NEW)");
+        l(&mut s, "MOVE SPACES TO CPP-T-ETEXT (CPP-NEW)");
+    }
     l(&mut s, "ADD 1 TO CPP-EPOCH.");
     s
 }

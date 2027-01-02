@@ -1,0 +1,55 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. TASKERRORS.
+      *> Each goroutine has its own ERROR-TEXT, ERROR-STATUS and
+      *> ERROR-RAISED: two of them fail and wait in their ON ERROR, and
+      *> each still finds its own failure. Main, which didn't fail, and a
+      *> later goroutine in a slot used before, find none.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 DONE     CHANNEL PIC 9.
+       01 D        PIC 9.
+       PROCEDURE DIVISION.
+           GO ROUTINE WORKER USING 1
+           GO ROUTINE WORKER USING 2
+           RECEIVE DONE INTO D
+           RECEIVE DONE INTO D
+           IF ERROR-RAISED
+               DISPLAY "main sees an error"
+           END-IF
+           DISPLAY F"main sees: [{ERROR-TEXT}]"
+           GO ROUTINE LATER
+           RECEIVE DONE INTO D
+           STOP RUN.
+
+       ROUTINE WORKER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 WHO      PIC 9.
+       PROCEDURE DIVISION USING WHO.
+           PERFORM FAIL USING WHO
+               ON ERROR
+                   YIELD
+                   YIELD
+                   DISPLAY F"task {WHO} sees: {ERROR-TEXT}"
+           END-ERROR
+           SEND WHO TO DONE.
+       END ROUTINE WORKER.
+
+       ROUTINE LATER.
+       PROCEDURE DIVISION.
+           IF ERROR-RAISED
+               DISPLAY "later sees an error"
+           END-IF
+           DISPLAY F"later sees: [{ERROR-TEXT}]"
+           SEND 3 TO DONE.
+       END ROUTINE LATER.
+
+       ROUTINE FAIL.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 N        PIC 9.
+       01 WHY      PIC X(20).
+       PROCEDURE DIVISION USING N.
+           STRING "failure of " N DELIMITED BY SIZE INTO WHY
+           RAISE WHY.
+       END ROUTINE FAIL.
