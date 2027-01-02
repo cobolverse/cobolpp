@@ -1,5 +1,7 @@
       *> Every rounding mode GnuCOBOL has, on halves, near halves and
       *> an exact value, both signs. A strict program takes them all.
+      *> GnuCOBOL's PROHIBITED goes by the decimals, not the value: it
+      *> raises SIZE ERROR for 1.120 too.
        IDENTIFICATION DIVISION.
        PROGRAM-ID. MODES IS STRICT.
        DATA DIVISION.
