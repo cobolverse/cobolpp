@@ -1,0 +1,16 @@
+      *> A deferred PERFORM of a paragraph that waits.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DW.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 C        CHANNEL CAPACITY 2 PIC 9.
+       PROCEDURE DIVISION.
+           GO ROUTINE R
+           STOP RUN.
+       ROUTINE R.
+       PROCEDURE DIVISION.
+           DEFER PERFORM R-WAIT
+           DISPLAY "x".
+       R-WAIT.
+           YIELD.
+       END ROUTINE R.

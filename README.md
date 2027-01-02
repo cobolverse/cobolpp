@@ -2,7 +2,7 @@
 
 **[cobolverse.github.io/cobolpp](https://cobolverse.github.io/cobolpp/)**: translate COBOL++ in the page.
 
-Go's goroutines, channels and `select`, tagged unions with an exhaustive `MATCH`, f-strings,
+Go's goroutines, channels, `select` and `defer`, tagged unions with an exhaustive `MATCH`, f-strings,
 modules with private names, interfaces checked at CALL, generic copybooks, and strict programs with
 contracts that a solver can prove, for COBOL. `cobolpp` translates COBOL++ to plain COBOL that GnuCOBOL compiles: no runtime library,
 no C, no threads. It is built on [cobfront](https://github.com/cobolverse/cobfront), which reads the
@@ -225,6 +225,39 @@ about it. `cobolpp verify` lists the ones that are left. With DECLARATIVES, that
 
 An ENSURES also has to hold when a routine ends with an error; `ENSURES ERROR-RAISED OR ...` leaves that case out.
 See [examples/strict/orders.cobpp](examples/strict/orders.cobpp).
+
+## Cleaning up with DEFER
+
+A program that leaves a routine early by GOBACK or an error forgets the CLOSE at its end. `DEFER` puts the CLOSE
+next to the OPEN, and it runs on every way out:
+
+```cobol
+           OPEN INPUT CUSTOMER-FILE OR RAISE
+           DEFER CLOSE CUSTOMER-FILE
+           DEFER
+               DISPLAY F"{COUNTED} customers"
+               SUBTRACT 1 FROM WORKERS
+           END-DEFER
+```
+
+- What was deferred runs when a ROUTINE ends: at its end, at GOBACK, and, in one that is PERFORMed, when an error
+  leaves it (RAISE, OR RAISE) or EXIT PARAGRAPH does. In the main program, at GOBACK and at its end.
+- Last one first, and only those that were reached: a DEFER inside an IF that wasn't taken doesn't run.
+- Not at STOP RUN, nor at a panic: after a failed check the data can't be trusted, and GnuCOBOL closes the files itself.
+- `DEFER statement`, or `DEFER ... END-DEFER` for several, or for one with its own phrases (`ON SIZE ERROR`, `END-IF`).
+- A DEFER goes in the first paragraph of the routine or the program, and not inside a loop, so that it is reached
+  once at most. What it holds can't wait (SEND, RECEIVE, SELECT, YIELD, WAIT, or a PERFORM of a paragraph that does)
+  or leave (GOBACK, EXIT PARAGRAPH, GO TO, RAISE, STOP RUN). Each is an error in translation.
+- A deferred CLOSE of a file that fails is the routine's error, unless it already has one, which is kept: a lost
+  write at CLOSE is a real error. So a PERFORMed ROUTINE with one needs `OR RAISE` or `ON ERROR`. In the main program
+  and in a goroutine, where nobody can be given it, it prints `error: ...` and stops with return code 2.
+  `DEFER CLOSE JOBS` of a channel is Go's `defer close(jobs)`.
+- Each goroutine has its own: what one reached says nothing about another one of the same ROUTINE.
+- `cobolpp verify` follows what was deferred on every way out, before it checks ENSURES.
+
+It becomes a flag for each DEFER, set where the DEFER stands, and a paragraph that runs those that are set, which every
+way out performs first. See [tests/programs/defer.cobpp](tests/programs/defer.cobpp) and
+[tests/programs/defer-go.cobpp](tests/programs/defer-go.cobpp).
 
 ## Tagged unions and MATCH
 
@@ -497,6 +530,9 @@ each on why.
 - In `PERFORM R USING A (B + 1)`, `A (B + 1)` is a subscripted item, as everywhere in COBOL. Compute the expression
   into an item before it.
 - `OR RAISE` and `ON ERROR` don't know SORT, CALL or EXEC SQL. A ROUTINE started with GO ROUTINE can't RAISE.
+- A DEFER can't go in a MODULE, a template, a paragraph after the first, or a loop. Only a deferred CLOSE
+  of a file becomes the routine's error by itself; give any other file statement in a DEFER its own `ON ERROR`. A GOBACK in a
+  MODULE paragraph leaves the program without running what main deferred.
 - Names starting `CPP-` belong to the translator.
 - Tested with GnuCOBOL 3.1.2 (locally and in CI on Ubuntu 22.04 and 24.04); not yet on 3.2.
 

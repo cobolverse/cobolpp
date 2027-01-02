@@ -1,0 +1,15 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DEFERSTOP.
+      *> STOP RUN ends the run there: nothing deferred runs, in the
+      *> ROUTINE that stops or in main.
+       PROCEDURE DIVISION.
+           DEFER DISPLAY "main: not shown"
+           PERFORM QUIT
+           DISPLAY "not reached".
+
+       ROUTINE QUIT.
+       PROCEDURE DIVISION.
+           DEFER DISPLAY "quit: not shown"
+           DISPLAY "stopping"
+           STOP RUN.
+       END ROUTINE QUIT.

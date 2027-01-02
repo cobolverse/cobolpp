@@ -1,0 +1,39 @@
+      *> DEFER where it can't work, and what a DEFER can't hold.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BADDEFER.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 C        CHANNEL CAPACITY 2 PIC 9.
+       01 I        PIC 9.
+       PROCEDURE DIVISION.
+           PERFORM VARYING I FROM 1 BY 1 UNTIL I > 2
+               DEFER DISPLAY "in a loop"
+           END-PERFORM
+           DEFER SEND 1 TO C
+           DEFER
+               DISPLAY "leaving"
+               GOBACK
+           END-DEFER
+           DEFER IF I = 1 DISPLAY "one" END-IF
+           DEFER MOVE 1 TO I END-DEFER
+           DEFER.
+           END-DEFER
+           GO ROUTINE AGAIN
+           PERFORM ADD-UP IN TOTALS
+           STOP RUN.
+       MORE.
+           DEFER DISPLAY "after a header".
+
+       ROUTINE AGAIN.
+       PROCEDURE DIVISION.
+       A-LOOP.
+           DEFER DISPLAY "again"
+           YIELD
+           GO TO A-LOOP.
+       END ROUTINE AGAIN.
+
+       MODULE TOTALS EXPORTS ADD-UP.
+       PROCEDURE DIVISION.
+       ADD-UP.
+           DEFER DISPLAY "in a module".
+       END MODULE TOTALS.

@@ -1,0 +1,9 @@
+DEFER can't go inside a loop: each DEFER has one flag, so it is reached once at most
+a deferred statement can't wait: no SEND in a DEFER
+a deferred statement can't leave the program: no GOBACK in a DEFER
+DEFER IF ...: write DEFER ... END-DEFER around a statement with its own phrases or END-IF
+DEFER needs a statement: DEFER CLOSE CUSTOMER-FILE
+END-DEFER without DEFER
+DEFER goes in the first paragraph of the program: after a paragraph header it could be reached more than once
+DEFER can't go in paragraph A-LOOP: GO TO or PERFORM can run it again; put the DEFER before that header
+DEFER goes in a ROUTINE or in the program, not in a MODULE or a template

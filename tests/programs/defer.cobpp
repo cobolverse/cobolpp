@@ -1,0 +1,89 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DEFERS.
+      *> DEFER in a PERFORMed ROUTINE and in main. Every way out of the
+      *> routine runs what it deferred and reached, last first: its end,
+      *> GOBACK, EXIT PARAGRAPH, RAISE and OR RAISE. A deferred CLOSE
+      *> that fails is the routine's error, unless it already has one.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT LOG-FILE ASSIGN TO "defer.tmp"
+               ORGANIZATION IS LINE SEQUENTIAL
+               FILE STATUS IS LOG-STATUS.
+       DATA DIVISION.
+       FILE SECTION.
+       FD LOG-FILE.
+       01 LOG-REC      PIC X(20).
+       WORKING-STORAGE SECTION.
+       01 LOG-STATUS   PIC XX.
+       01 HOW          PIC 9.
+       PROCEDURE DIVISION.
+           DEFER DISPLAY "main: last"
+           DEFER
+               DISPLAY "main: first of two"
+               DISPLAY F"main: how is {HOW}"
+           END-DEFER
+           PERFORM VARYING HOW FROM 1 BY 1 UNTIL HOW > 5
+               DISPLAY F"way {HOW}"
+               PERFORM STEPS USING HOW
+                   ON ERROR DISPLAY F"  error: {ERROR-TEXT}"
+               END-ERROR
+           END-PERFORM
+           PERFORM VARYING HOW FROM 1 BY 1 UNTIL HOW > 3
+               DISPLAY F"log {HOW}"
+               PERFORM LOGGED USING HOW
+                   ON ERROR
+                       DISPLAY F"  error: {ERROR-TEXT} [{ERROR-STATUS}]"
+                   NOT ON ERROR
+                       DISPLAY "  no error"
+               END-ERROR
+           END-PERFORM
+           GOBACK.
+
+       ROUTINE STEPS.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 WAY          PIC 9.
+       PROCEDURE DIVISION USING WAY.
+           DEFER DISPLAY "  deferred A"
+           IF WAY = 2
+               GOBACK
+           END-IF
+           IF WAY > 3
+               DEFER DISPLAY "  deferred B"
+           END-IF
+           IF WAY = 3
+               EXIT PARAGRAPH
+           END-IF
+           IF WAY = 4
+               RAISE "raised"
+           END-IF
+           IF WAY = 5
+               PERFORM FAIL OR RAISE
+           END-IF
+           DEFER DISPLAY "  deferred C"
+           DISPLAY "  at the end".
+       END ROUTINE STEPS.
+
+       ROUTINE FAIL.
+       PROCEDURE DIVISION.
+           RAISE "failed".
+       END ROUTINE FAIL.
+
+       ROUTINE LOGGED.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 WAY          PIC 9.
+       PROCEDURE DIVISION USING WAY.
+           CHANGES LOG-REC
+           OPEN OUTPUT LOG-FILE OR RAISE
+           DEFER CLOSE LOG-FILE
+           WRITE LOG-REC FROM "logged" OR RAISE
+           IF WAY > 1
+               CLOSE LOG-FILE OR RAISE
+           END-IF
+           IF WAY = 3
+               RAISE "an earlier error"
+           END-IF
+           DISPLAY "  logged".
+       END ROUTINE LOGGED.

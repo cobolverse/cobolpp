@@ -1,7 +1,7 @@
 # What COBOL could borrow next
 
 Ranked by how much each would change everyday COBOL, against how well it fits a language whose
-storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Ten
+storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Eleven
 are in COBOL++ now. [ROADMAP.md](ROADMAP.md) has the work in order, as tasks.
 
 | # | Feature | From | Status |
@@ -16,7 +16,7 @@ are in COBOL++ now. [ROADMAP.md](ROADMAP.md) has the work in order, as tasks.
 | | Contracts and a verifier | Eiffel, Dafny, SPARK | done |
 | | Paragraphs with their own data and parameters | Pascal, C | done |
 | | Error propagation (`OR RAISE`, `ON ERROR`) | Rust, Swift | done |
-| 7 | `DEFER` | Go, Zig | next |
+| 7 | `DEFER` | Go, Zig | done |
 | 8 | Timers in `SELECT` | Go | next |
 | 9 | Destructuring in `MATCH` | Rust, Python | later |
 | 10 | Growable tables | every language since 1990 | later |
@@ -67,12 +67,13 @@ are in COBOL++ now. [ROADMAP.md](ROADMAP.md) has the work in order, as tasks.
   moves a message and returns, or should be. `OR RAISE` is Rust's `?` in COBOL's words, and a routine that can
   fail can't be performed as if it couldn't. SQLCODE isn't covered yet.
 
+- **DEFER.** `DEFER CLOSE CUSTOMER-FILE` right after the OPEN, run on every way out of a routine
+  (GOBACK, falling off the end, a raised error), last first. COBOL programs that leave by an early
+  GOBACK or EXIT PARAGRAPH leak open files and half-written records. Not at STOP RUN or a panic:
+  after a failed check the data can't be trusted, and the runtime closes the files itself.
+
 ## Next
 
-7. **DEFER.** `DEFER CLOSE CUSTOMER-FILE` right after the OPEN, run on every way out of a routine
-   (GOBACK, falling off the end, a panic). COBOL programs that leave by an early GO TO or EXIT
-   PROGRAM leak open files and half-written records; the state machine already knows every exit
-   point of a routine, so this is a small step.
 8. **Timers in SELECT.** `WHEN TIMEOUT 5 SECONDS` (Go's `time.After`) turns the scheduler into a
    polling loop with a deadline, which is what every COBOL program that watches a queue or a
    directory writes by hand with `CALL "C$SLEEP"`. It needs one new task state (sleeping until a

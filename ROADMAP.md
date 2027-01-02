@@ -29,7 +29,7 @@ One task, one pull request.
 | 4 | Tests that can't pass by skipping, and an `AGENTS.md` | S | | done |
 | 5 | Source maps and `check --json` | M | | open |
 | | **Bet 1: cleanup and structured concurrency** | | | |
-| 6 | `DEFER` | M | | open |
+| 6 | `DEFER` | M | | done |
 | 7 | `WHEN TIMEOUT`, and a test clock | M | | open |
 | 8 | `TASKS ... END-TASKS` | L | 1, 6 | open |
 | 9 | Run under other schedules | M | | open |
