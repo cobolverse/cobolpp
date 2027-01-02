@@ -49,6 +49,48 @@ cobolpp verify prog.cobpp             # prove what it can about a strict program
 `-I DIR` adds a copybook directory. `--max-routines N` (default 64, main included) and
 `--stack-depth N` (default 32) size the scheduler's tables.
 
+## Optional native optimizations (GnuCOBOL)
+
+By default, COBOL++ still emits the original plain COBOL. Two independent,
+opt-in passes are available for ordinary, non-strict, non-concurrent programs:
+
+```sh
+cobolpp program.cobpp --native-arithmetic --inline-leaves -o optimized.cob
+cobc -x -O2 -fstatic-call optimized.cob -o optimized
+```
+
+- `--native-arithmetic` rewrites `COMPUTE X = X + n` and
+  `COMPUTE X = X - n` into `ADD n TO X` / `SUBTRACT n FROM X` for
+  uniquely named, non-aliased, signed scalar `BINARY-LONG` working-storage
+  fields and nonnegative integer constants representable in 32 bits.
+  GnuCOBOL can lower these ADD/SUBTRACT operations to native arithmetic
+  instead of the decimal runtime. No data description is changed. Unsigned
+  arithmetic, decimal/packed items, REDEFINES, arrays, ROUNDED, handlers and
+  other expressions stay untouched. In particular, unsigned subtraction
+  below zero has observably different COMPUTE and SUBTRACT results in
+  GnuCOBOL 3.2.
+- `--inline-leaves` expands small, nonrecursive, unique, single-sentence
+  PERFORM-once paragraphs inside a one-iteration inline PERFORM. An outer
+  EXIT PARAGRAPH becomes EXIT PERFORM at the same scope; exits inside
+  nested loops, calls, transfers, THRU calls, multiple sentences, exception
+  handlers and ambiguous names are excluded. The original paragraph
+  remains for fall-through/ranges. The pass is bounded to 48 statements
+  per eligible leaf and 256 expanded statements per program.
+
+Neither pass runs in strict programs, the coroutine scheduler, debugger
+mode, or the guarded COBOL++ constructs. Use the flags independently and
+benchmark the actual workload. The synthetic
+[`tests/optimization/native-loop.cobpp`](tests/optimization/native-loop.cobpp)
+is one reproducer: compare `cobc -C -O2` emitted C with the flag off and on.
+The regression suite also checks the signed overflow boundaries, unsigned
+underflow, aliasing, early paragraph returns, fall-through and PERFORM THRU.
+
+For the compiler performance laboratory, see
+[cobol-bench](https://github.com/cobolverse/cobol-bench). Compare compiler
+revisions with clean paired repetitions before drawing a speed conclusion;
+profile-guided/LTO flags are separate GnuCOBOL/GCC build experiments, not
+enabled by these two passes.
+
 ## Concurrency
 
 | COBOL++ | Go |

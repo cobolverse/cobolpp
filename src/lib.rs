@@ -8,6 +8,7 @@ pub mod desugar;
 pub mod io;
 pub mod lower;
 pub mod model;
+mod optimize;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod smt;
 pub mod strict;

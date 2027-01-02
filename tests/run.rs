@@ -211,3 +211,75 @@ fn output_is_plain_cobol() {
         }
     }
 }
+
+#[test]
+fn native_optimizations_are_opt_in_and_preserve_semantics() {
+    for dir in DIRS {
+        for p in files(dir) {
+            let out = p.with_extension("out");
+            if !out.exists() {
+                continue;
+            }
+            let mut opts = options(&p);
+            let original = cobolpp::translate_file(&p, &opts).unwrap();
+            opts.lower.native_arithmetic = true;
+            opts.lower.inline_leaves = true;
+            let optimized = cobolpp::translate_file(&p, &opts).unwrap();
+            let parsed = cobfront::parse_source(&optimized, "optimized.cob",
+                &mut cobfront::MemLoader::default(), &Default::default());
+            assert!(!parsed.has_errors(), "{}: {:?}", p.display(), parsed.render_diagnostics());
+            if have_cobc() {
+                assert_eq!(std::fs::read_to_string(&out).unwrap(), run_with(&p, &opts),
+                           "{} optimized", p.display());
+            }
+            // The coroutine compiler and strict verifier must remain untouched.
+            if *dir == "examples/strict" || original.contains("CPP-T-PC") || original.contains("CPP-STRICT") {
+                assert_eq!(original, optimized, "{} generated scheduler/strict code", p.display());
+            }
+        }
+    }
+}
+
+#[test]
+fn native_arithmetic_lowering_respects_unsigned_and_aliasing() {
+    let p = Path::new("tests/optimization/native.cobpp");
+    let mut opts = options(p);
+    let original = cobolpp::translate_file(p, &opts).unwrap();
+    opts.lower.native_arithmetic = true;
+    let optimized = cobolpp::translate_file(p, &opts).unwrap();
+    assert_ne!(original, optimized);
+    assert!(optimized.contains("ADD 1 TO A"), "{}", optimized);
+    assert!(optimized.contains("SUBTRACT 1 FROM A"), "{}", optimized);
+    assert!(optimized.contains("COMPUTE U = (U - 1)"), "{}", optimized);
+    assert!(optimized.contains("COMPUTE B = (B + 1)"), "{}", optimized);
+    assert!(optimized.contains("COMPUTE DECIMAL-V"), "{}", optimized);
+    assert!(optimized.contains("ON SIZE ERROR"), "{}", optimized);
+    if have_cobc() {
+        assert_eq!(run(p), run_with(p, &opts));
+        let loop_p = Path::new("tests/optimization/native-loop.cobpp");
+        let want = run(loop_p);
+        assert_eq!(want.trim(), "+0006000000");
+        assert_eq!(want, run_with(loop_p, &opts));
+    }
+}
+
+#[test]
+fn leaf_inlining_preserves_early_returns_fallthrough_and_ranges() {
+    let p = Path::new("tests/optimization/leaves.cobpp");
+    let mut opts = options(p);
+    let original = cobolpp::translate_file(p, &opts).unwrap();
+    opts.lower.inline_leaves = true;
+    let optimized = cobolpp::translate_file(p, &opts).unwrap();
+    assert_ne!(original, optimized);
+    assert!(!optimized.contains("PERFORM EARLY-LEAF"), "{}", optimized);
+    assert!(!optimized.contains("PERFORM SIMPLE-LEAF"), "{}", optimized);
+    assert!(optimized.contains("EXIT PERFORM"), "{}", optimized);
+    assert!(optimized.contains("EARLY-LEAF."), "{}", optimized);
+    assert!(optimized.contains("EXIT PARAGRAPH"), "{}", optimized);
+    assert!(optimized.contains("PERFORM NESTED-EXIT"), "{}", optimized);
+    assert!(optimized.contains("PERFORM MULTI-SENTENCE"), "{}", optimized);
+    assert!(optimized.contains("PERFORM RANGE-A THRU RANGE-B"), "{}", optimized);
+    if have_cobc() {
+        assert_eq!(run(p), run_with(p, &opts));
+    }
+}

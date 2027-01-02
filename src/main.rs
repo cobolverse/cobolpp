@@ -14,7 +14,9 @@ const USAGE: &str = "usage:
 options:
   --strict         check every program, as if it said IS STRICT
   --leave-out      translate, run: leave out the checks that verify proves
-  --effort N       how hard to try each proof (10)";
+  --effort N       how hard to try each proof (10)
+  --native-arithmetic  opt-in signed BINARY-LONG self-add/subtract lowering
+  --inline-leaves      opt-in bounded, scope-preserving paragraph inlining";
 
 fn json(s: &str) -> String {
     let mut o = String::from("\"");
@@ -98,6 +100,8 @@ fn main() {
             "-o" => out = Some(val()),
             "-I" => opts.include_dirs.push(PathBuf::from(val())),
             "--strict" => opts.lower.strict = true,
+            "--native-arithmetic" => opts.lower.native_arithmetic = true,
+            "--inline-leaves" => opts.lower.inline_leaves = true,
 "--json" => as_json = true,
             "-v" => verbose = true,
             "--leave-out" => leave_out = true,
