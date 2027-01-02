@@ -204,6 +204,8 @@ after it, and nothing says when one is missing. COBOL++ has two short ways to de
   `error: OPEN ORDER-FILE failed at line 60, status 35` and stops with return code 2.
 - `RAISE "no such account"` raises an error of your own; its ERROR-STATUS is spaces.
 - `ON ERROR ... NOT ON ERROR ... END-ERROR` handles it on the spot.
+- `ERROR-TEXT`, `ERROR-STATUS` and `ERROR-RAISED` belong to the task that raised the error: a goroutine that waits in its
+  `ON ERROR` still finds its own there, and a new goroutine starts with none.
 - Performing a routine that can raise an error without `OR RAISE` or `ON ERROR` is an error in translation, so
   nobody forgets. The results (RETURNING) are only given back when there was no error.
 - What AT END and INVALID KEY are there for isn't an error; without AT END, the end of the file is one.
@@ -487,8 +489,7 @@ each on why.
   can't leave by GO TO.
 - In `PERFORM R USING A (B + 1)`, `A (B + 1)` is a subscripted item, as everywhere in COBOL. Compute the expression
   into an item before it.
-- `OR RAISE` and `ON ERROR` don't know SORT, CALL or EXEC SQL. `ERROR-TEXT` and `ERROR-STATUS` exist once, so a goroutine that waits
-  in its `ON ERROR` can find another's error in them afterwards. A ROUTINE started with GO ROUTINE can't RAISE.
+- `OR RAISE` and `ON ERROR` don't know SORT, CALL or EXEC SQL. A ROUTINE started with GO ROUTINE can't RAISE.
 - Names starting `CPP-` belong to the translator.
 - Tested with GnuCOBOL 3.1.2 (locally and in CI on Ubuntu 22.04 and 24.04); not yet on 3.2.
 
