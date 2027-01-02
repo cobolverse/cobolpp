@@ -103,6 +103,7 @@ enabled by these two passes.
 | `RECEIVE C INTO X ON CLOSED ... NOT ON CLOSED ... END-RECEIVE` | `x, ok := <-c` |
 | `CLOSE C` | `close(c)` |
 | `SELECT WHEN RECEIVE A INTO X ... WHEN SEND Y TO B ... WHEN OTHER ... END-SELECT` | `select { case x = <-a: ... case b <- y: ... default: ... }` |
+| `SELECT FAIR WHEN ... END-SELECT` | (the same, taking turns between ready cases) |
 | `01 WG WAIT-GROUP.`, `ADD 1 TO WG`, `SUBTRACT 1 FROM WG`, `WAIT WG` | `sync.WaitGroup` |
 | `WAIT UNTIL condition` | (a loop on `runtime.Gosched()`) |
 | `YIELD` | `runtime.Gosched()` |
@@ -120,6 +121,12 @@ It behaves like Go where it can:
 - **Panics are Go's.** `panic: send on closed channel`, `panic: close of closed channel`, return code 2.
 - Receiving from a closed channel gives the buffered values first, then the zero value
   (`INITIALIZE`) and the ON CLOSED phrase.
+- **`SELECT` is repeatable; `SELECT FAIR` also takes turns.** `SELECT` takes the first ready case
+  in source order, so a case that is always ready can starve the ones after it. `SELECT FAIR` starts
+  looking at the case after the one it took last time and wraps around, so n cases that stay ready
+  are each taken once in n rounds. Each `SELECT FAIR` keeps that place per task, a new goroutine
+  starts at the first case, and there is no random choice, so runs still repeat exactly. Go picks at
+  random instead ([tests/programs/select-fair.cobpp](tests/programs/select-fair.cobpp)).
 
 The examples: [producer-consumer](examples/producer-consumer.cobpp),
 [fan-out](examples/fan-out.cobpp) (four workers, a wait group and a closer routine),
@@ -475,7 +482,7 @@ each on why.
 - Scheduling is cooperative, like Go before 1.14 with one processor: a goroutine that loops
   without a channel operation, `YIELD` or `WAIT` keeps the others waiting. There are no data races
   to guard against for the same reason: a goroutine is only ever paused at one of those statements.
-- `SELECT` takes the first ready case in source order, not a random one, so runs repeat exactly.
+- Neither `SELECT` nor `SELECT FAIR` picks at random as Go does; both repeat exactly from run to run.
 - A channel operation can't sit inside an AT END, ON SIZE ERROR or SEARCH phrase yet; cobolpp says so.
 - Index names (`INDEXED BY`) in a routine's LOCAL-STORAGE are shared by its goroutines; use a
   numeric subscript for anything that must stay per goroutine.

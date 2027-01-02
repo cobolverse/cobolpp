@@ -17,6 +17,7 @@
 //! | `YIELD`                               | `CALL "CPP:YIELD"`                               |
 //! | `WAIT UNTIL cond` / `WAIT W`          | `PERFORM UNTIL cond CALL "CPP:WAIT" END-PERFORM` |
 //! | `SELECT WHEN RECEIVE ... END-SELECT`  | `EVALUATE CPP-SELECT WHEN 1 CALL "CPP:CASE-RECV:C" ...` |
+//! | `SELECT FAIR WHEN ...`                | the same, after `WHEN 0 CALL "CPP:FAIR:n"`       |
 //! | `05 U UNION TAGGED BY T` + `WHEN "x"` | plain group; `88 CPP-V-U-V VALUE "x"` under T    |
 //! | `MATCH X WHEN v ... END-MATCH`        | `EVALUATE TRUE WHEN <88> ...`, checked exhaustive |
 //! | `SET U TO V` (U a union)              | `SET CPP-V-U-V TO TRUE INITIALIZE V`             |
@@ -97,6 +98,8 @@ pub struct Desugared {
     pub performed: Vec<String>,
     /// RAISE, OR RAISE or ON ERROR is used.
     pub errors: bool,
+    /// How many `SELECT FAIR`s there are: each task keeps, for each one, the case it took last.
+    pub fair: usize,
     /// `CALL p AS I`: (position of the CALL, interface).
     pub iface_calls: Vec<(Pos, String)>,
 }
@@ -354,6 +357,7 @@ struct Ctx<'a> {
     /// Where RAISE goes from here.
     place: Place,
     errors: bool,
+    fair: usize,
     /// Every declared data name: CHANGES can still be one.
     declared: &'a HashSet<String>,
 }
@@ -920,6 +924,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
         nocase: vec![],
         place: Place::Program,
         errors: false,
+        fair: 0,
         declared: &declared,
     };
     let first_pos = toks.first().map(|t| t.pos).unwrap_or_default();
@@ -1136,6 +1141,7 @@ pub fn run(toks: Vec<Token>) -> Desugared {
     out.claims = ctx.claims;
     out.nocase = ctx.nocase;
     out.errors = ctx.errors;
+    out.fair = ctx.fair;
     out.tokens = tokens;
     out.channels = chan_order.iter().map(|n| channels[n].clone()).collect();
     out.unions = union_order.iter().map(|n| unions[n].clone()).collect();
@@ -1435,6 +1441,13 @@ fn mask(t: &[Token], ctx: &mut Ctx) -> Vec<Token> {
                 });
                 out.extend(gen("EVALUATE CPP-SELECT", pos));
                 i += 1;
+                if word_at(t, i, "FAIR") {
+                    // a WHEN that never matches carries the SELECT's number
+                    ctx.fair += 1;
+                    out.extend(gen("WHEN 0", pos));
+                    out.extend(mark(&format!("FAIR:{}", ctx.fair), pos));
+                    i += 1;
+                }
             }
             "END-SELECT" => {
                 match stack.pop() {

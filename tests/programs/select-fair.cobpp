@@ -1,0 +1,98 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SELECTFAIR.
+      *> SELECT FAIR starts looking after the case it took last time, so
+      *> cases that stay ready take turns. Each SELECT FAIR keeps its own
+      *> place, so does each task, and a new goroutine starts at the
+      *> first case, also in a slot used before. Plain SELECT still
+      *> takes the first ready case in source order.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 A        CHANNEL CAPACITY 600 PIC 9.
+       01 B        CHANNEL CAPACITY 600 PIC 9.
+       01 C        CHANNEL CAPACITY 600 PIC 9.
+       01 DONE     CHANNEL PIC 9.
+       01 X        PIC 9.
+       01 D        PIC 9.
+       01 FROM-A   PIC 9(4) VALUE 0.
+       01 FROM-B   PIC 9(4) VALUE 0.
+       01 SEEN     PIC X(6) VALUE SPACES.
+       01 K        PIC 9(4).
+       PROCEDURE DIVISION.
+           PERFORM 500 TIMES
+               SEND 1 TO A
+               SEND 2 TO B
+           END-PERFORM
+           PERFORM 1000 TIMES
+               SELECT FAIR
+                   WHEN RECEIVE A INTO X
+                       ADD 1 TO FROM-A
+                   WHEN RECEIVE B INTO X
+                       ADD 1 TO FROM-B
+               END-SELECT
+               YIELD
+           END-PERFORM
+           DISPLAY F"two channels: {FROM-A} from A, {FROM-B} from B"
+
+           PERFORM 9 TIMES
+               SEND 1 TO A
+               SEND 2 TO B
+               SEND 3 TO C
+           END-PERFORM
+           PERFORM VARYING K FROM 1 BY 1 UNTIL K > 6
+               SELECT FAIR
+                   WHEN RECEIVE A INTO X
+                       MOVE "A" TO SEEN (K:1)
+                   WHEN RECEIVE B INTO X
+                       MOVE "B" TO SEEN (K:1)
+                   WHEN RECEIVE C INTO X
+                       MOVE "C" TO SEEN (K:1)
+               END-SELECT
+           END-PERFORM
+           DISPLAY F"three channels, fair: {SEEN}"
+           MOVE SPACES TO SEEN
+           PERFORM VARYING K FROM 1 BY 1 UNTIL K > 3
+               SELECT
+                   WHEN RECEIVE A INTO X
+                       MOVE "A" TO SEEN (K:1)
+                   WHEN RECEIVE B INTO X
+                       MOVE "B" TO SEEN (K:1)
+                   WHEN RECEIVE C INTO X
+                       MOVE "C" TO SEEN (K:1)
+               END-SELECT
+           END-PERFORM
+           DISPLAY F"three channels, source order: {SEEN}"
+
+           GO ROUTINE PICKER USING 1
+           GO ROUTINE PICKER USING 2
+           RECEIVE DONE INTO D
+           RECEIVE DONE INTO D
+           GO ROUTINE PICKER USING 3
+           RECEIVE DONE INTO D
+
+           SELECT FAIR
+               WHEN RECEIVE DONE INTO D
+                   DISPLAY "unexpected"
+               WHEN OTHER
+                   DISPLAY "nothing ready"
+           END-SELECT
+           STOP RUN.
+
+       ROUTINE PICKER.
+       DATA DIVISION.
+       LOCAL-STORAGE SECTION.
+       01 WHO      PIC 9.
+       01 GOT      PIC XX VALUE SPACES.
+       01 J        PIC 9.
+       PROCEDURE DIVISION USING WHO.
+           PERFORM VARYING J FROM 1 BY 1 UNTIL J > 2
+               SELECT FAIR
+                   WHEN RECEIVE A INTO X
+                       MOVE "A" TO GOT (J:1)
+                   WHEN RECEIVE B INTO X
+                       MOVE "B" TO GOT (J:1)
+               END-SELECT
+               YIELD
+           END-PERFORM
+           DISPLAY F"picker {WHO}: {GOT}"
+           SEND WHO TO DONE.
+       END ROUTINE PICKER.
