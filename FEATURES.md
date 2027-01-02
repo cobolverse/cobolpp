@@ -2,7 +2,7 @@
 
 Ranked by how much each would change everyday COBOL, against how well it fits a language whose
 storage is static, whose data is fixed-layout records and whose control flow is paragraphs. Ten
-are in COBOL++ now.
+are in COBOL++ now. [ROADMAP.md](ROADMAP.md) has the work in order, as tasks.
 
 | # | Feature | From | Status |
 |---|---|---|---|
